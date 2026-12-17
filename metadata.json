@@ -1,0 +1,6 @@
+{
+  "name": "Elemental Arena",
+  "description": "A realistic third-person 1v1 3D elemental fighting game powered by Three.js and Rapier physics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
