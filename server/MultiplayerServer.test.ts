@@ -80,7 +80,7 @@ class TestWsClient {
 
 async function createTestServer() {
   const httpServer = http.createServer();
-  const mp = new MultiplayerServer(httpServer);
+  const mp = new MultiplayerServer(httpServer, { persistStore: false });
   await new Promise<void>((resolve) => {
     httpServer.listen(0, '127.0.0.1', () => resolve());
   });
@@ -182,7 +182,7 @@ describe('MultiplayerServer Private Rooms, Queue & Anti-Cheat Match Sync', () =>
       const guestJoined = (await c2.waitFor(
         (m) => m.type === 'room_state' && m.room?.players.length === 2,
       )) as Extract<ServerMessage, { type: 'room_state' }>;
-      assert.equal(guestJoined.room!.config.arenaId, 'obsidian_foundry');
+      assert.equal(guestJoined.room!.config.arenaId, 'volcanic_domain');
 
       // 3rd player is rejected with ROOM_FULL
       c3.send({ type: 'room_join', roomCode });
@@ -298,7 +298,7 @@ describe('Authoritative MultiplayerMatch Simulation & Anti-Cheat', () => {
     const messages = new Map<string, ServerMessage[]>();
     const match = new MultiplayerMatch(
       'm_unit_test',
-      { arenaId: 'sanctum_stone', durationSeconds: 180 },
+      { arenaId: 'elemental_temple', durationSeconds: 180 },
       {
         identity: {
           playerId: 'p0',
@@ -453,3 +453,160 @@ describe('Authoritative MultiplayerMatch Simulation & Anti-Cheat', () => {
     match.dispose();
   });
 });
+
+describe('Prototype 0.8 Competitive Store, Tournaments, Announcements & Safety', () => {
+  it('computes ranked MMR updates, prevents duplicate matchId rewards, and persists community state', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { CompetitiveDataStore } = await import('./DataStore.ts');
+
+    const tmpFile = path.join(os.tmpdir(), `ea_store_test_${Date.now()}.json`);
+    try {
+      const store = new CompetitiveDataStore({ filePath: tmpFile });
+      store.ensureProfile({
+        accountId: 'acc_ranked_a',
+        displayName: 'Solaris',
+        schoolAffiliation: 'OQU School',
+        preferredElement: 'fire',
+      });
+      store.ensureProfile({
+        accountId: 'acc_ranked_b',
+        displayName: 'Glacia',
+        schoolAffiliation: 'OQU School',
+        preferredElement: 'water',
+      });
+
+      const first = store.recordMatchResult({
+        matchId: 'match_unique_1',
+        queueMode: 'ranked',
+        arenaId: 'frozen_sanctuary',
+        durationSeconds: 95,
+        reason: 'ko',
+        winnerAccountId: 'acc_ranked_a',
+        loserAccountId: 'acc_ranked_b',
+        players: [
+          {
+            accountId: 'acc_ranked_a',
+            displayName: 'Solaris',
+            element: 'fire',
+            damageDealt: 1000,
+            damageTaken: 350,
+            hitsLanded: 16,
+            abilitiesCast: 8,
+            perfectBlocks: 2,
+            perfectDodges: 1,
+            maxCombo: 4,
+          },
+          {
+            accountId: 'acc_ranked_b',
+            displayName: 'Glacia',
+            element: 'water',
+            damageDealt: 350,
+            damageTaken: 1000,
+            hitsLanded: 7,
+            abilitiesCast: 5,
+            perfectBlocks: 0,
+            perfectDodges: 0,
+            maxCombo: 2,
+          },
+        ],
+      });
+
+      assert.equal(first.recorded, true);
+      assert.ok(first.rewards.acc_ranked_a.mmrDelta > 0);
+      assert.ok(first.rewards.acc_ranked_b.mmrDelta < 0);
+      assert.equal(store.getLeaderboard({ limit: 10 }).length, 2);
+      assert.equal(store.getLeaderboard({ limit: 10, schoolTag: 'OQU School' }).length, 2);
+
+      // Replaying the exact same matchId must NOT double-award MMR or wins
+      const dup = store.recordMatchResult({
+        matchId: 'match_unique_1',
+        queueMode: 'ranked',
+        arenaId: 'frozen_sanctuary',
+        durationSeconds: 95,
+        reason: 'ko',
+        winnerAccountId: 'acc_ranked_a',
+        loserAccountId: 'acc_ranked_b',
+        players: [
+          {
+            accountId: 'acc_ranked_a',
+            displayName: 'Solaris',
+            element: 'fire',
+            damageDealt: 1000,
+            damageTaken: 350,
+            hitsLanded: 16,
+            abilitiesCast: 8,
+            perfectBlocks: 2,
+            perfectDodges: 1,
+            maxCombo: 4,
+          },
+          {
+            accountId: 'acc_ranked_b',
+            displayName: 'Glacia',
+            element: 'water',
+            damageDealt: 350,
+            damageTaken: 1000,
+            hitsLanded: 7,
+            abilitiesCast: 5,
+            perfectBlocks: 0,
+            perfectDodges: 0,
+            maxCombo: 2,
+          },
+        ],
+      });
+      assert.equal(dup.recorded, false);
+      assert.deepEqual(dup.rewards, {});
+      assert.equal(store.getProfile('acc_ranked_a')?.rankedWins, 1);
+
+      // Announcements & Tournament lifecycle
+      const ann = store.createAnnouncement({
+        title: 'Spring Cup',
+        body: 'Register before Friday.',
+        category: 'tournament',
+        schoolTag: 'OQU School',
+        authorLabel: 'Solaris',
+      });
+      assert.equal(store.getAnnouncements()[0].id, ann.id);
+
+      const tourn = store.createTournament({
+        name: 'OQU Cup',
+        schoolTag: 'OQU School',
+        arenaId: 'sky_kingdom',
+        maxParticipants: 4,
+        creatorAccountId: 'acc_ranked_a',
+        creatorDisplayName: 'Solaris',
+        creatorElement: 'fire',
+      });
+      assert.ok(tourn);
+      store.joinTournament({
+        tournamentId: tourn.id,
+        accountId: 'acc_ranked_b',
+        displayName: 'Glacia',
+        element: 'water',
+      });
+      const started = store.startTournament(tourn.id);
+      assert.equal(started.ok, true);
+      assert.equal(started.tournament?.status, 'in_progress');
+      assert.ok((started.tournament?.bracket.length ?? 0) >= 1);
+
+      // Friends, block, report
+      store.addFriend('acc_ranked_a', 'acc_ranked_b');
+      assert.ok(store.getProfile('acc_ranked_a')?.friendIds.includes('acc_ranked_b'));
+      store.blockPlayer('acc_ranked_a', 'acc_ranked_b');
+      assert.ok(store.getProfile('acc_ranked_a')?.blockedAccountIds.includes('acc_ranked_b'));
+      const rep = store.createReport({
+        reporterAccountId: 'acc_ranked_a',
+        reportedAccountId: 'acc_ranked_b',
+        reportedDisplayName: 'Glacia',
+        reason: 'harassment',
+        details: 'Test report',
+      });
+      assert.equal(rep.reason, 'harassment');
+      assert.equal(store.getReportCount(), 1);
+    } finally {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    }
+  });
+});
+

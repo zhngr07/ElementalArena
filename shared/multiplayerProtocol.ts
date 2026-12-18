@@ -6,6 +6,15 @@ import type {
   HitReactionType,
 } from '../src/core/types.ts';
 import type { MultiplayerArenaId } from './ArenaConfigs.ts';
+import type {
+  LeaderboardEntry,
+  PersistentPlayerProfile,
+  PlatformKind,
+  PlayerReportRecord,
+  QueueMode,
+  SchoolAnnouncement,
+  SchoolTournament,
+} from './competitive.ts';
 
 export type OnlineConnectionStatus =
   | 'disconnected'
@@ -23,6 +32,7 @@ export type MatchmakingStatus =
 
 export interface OnlinePlayerIdentity {
   playerId: string;
+  accountId?: string;
   displayName: string;
   element: ElementId;
   characterSkinId: string | null;
@@ -30,11 +40,16 @@ export interface OnlinePlayerIdentity {
   abilitySkinId: string | null;
   level: number;
   connected: boolean;
+  schoolAffiliation?: string | null;
+  platform?: PlatformKind;
+  mmr?: number;
+  rankTierLabel?: string;
 }
 
 export interface OnlineMatchConfig {
   arenaId: MultiplayerArenaId;
   durationSeconds: number;
+  queueMode?: QueueMode | 'private';
 }
 
 export interface PrivateRoomMember extends OnlinePlayerIdentity {
@@ -239,6 +254,7 @@ export interface NetworkMatchSnapshot {
 
 export interface OnlineFighterMatchSummary {
   playerId: string;
+  accountId?: string;
   displayName: string;
   element: ElementId;
   hpRemaining: number;
@@ -254,21 +270,35 @@ export interface OnlineFighterMatchSummary {
   maxCombo: number;
 }
 
+export interface RankedMatchRewardDTO {
+  accountId: string;
+  mmrBefore: number;
+  mmrAfter: number;
+  mmrDelta: number;
+  tierLabel: string;
+  xpEarned: number;
+  newLevel: number;
+  newlyUnlockedAchievements: string[];
+}
+
 export interface OnlineMatchResultPayload {
   matchId: string;
   arenaId: MultiplayerArenaId;
+  queueMode?: QueueMode | 'private';
   durationSeconds: number;
   winnerId: string | null;
   loserId: string | null;
   reason: 'ko' | 'timeout' | 'forfeit' | 'disconnect_timeout';
   rematchVotes: string[];
   players: [OnlineFighterMatchSummary, OnlineFighterMatchSummary];
+  rankedRewards?: Record<string, RankedMatchRewardDTO>;
 }
 
 export interface LocalOnlineMatchHistoryEntry {
   matchId: string;
   playedAt: string;
   arenaId: MultiplayerArenaId;
+  queueMode?: QueueMode | 'private';
   localPlayerName: string;
   opponentName: string;
   localElement: ElementId;
@@ -278,17 +308,21 @@ export interface LocalOnlineMatchHistoryEntry {
   durationSeconds: number;
   damageDealt: number;
   damageTaken: number;
+  mmrDelta?: number;
 }
 
 export type ClientMessage =
   | {
       type: 'hello';
+      accountId?: string;
       displayName: string;
       element: ElementId;
       level?: number;
       characterSkinId?: string | null;
       auraId?: string | null;
       abilitySkinId?: string | null;
+      schoolAffiliation?: string | null;
+      platform?: PlatformKind;
       reconnectToken?: string | null;
     }
   | {
@@ -299,8 +333,10 @@ export type ClientMessage =
       characterSkinId?: string | null;
       auraId?: string | null;
       abilitySkinId?: string | null;
+      schoolAffiliation?: string | null;
+      platform?: PlatformKind;
     }
-  | { type: 'queue_join' }
+  | { type: 'queue_join'; queueMode?: QueueMode; arenaId?: MultiplayerArenaId }
   | { type: 'queue_leave' }
   | { type: 'room_create'; config: OnlineMatchConfig }
   | { type: 'room_join'; roomCode: string }
@@ -311,21 +347,51 @@ export type ClientMessage =
   | { type: 'match_input'; input: NetInputPayload }
   | { type: 'match_leave' }
   | { type: 'rematch_vote' }
-  | { type: 'ping'; clientTimeMs: number };
+  | { type: 'ping'; clientTimeMs: number }
+  | { type: 'request_leaderboard'; schoolTag?: string | null }
+  | { type: 'request_community_state' }
+  | {
+      type: 'report_player';
+      reportedAccountId: string;
+      reportedDisplayName: string;
+      reason: PlayerReportRecord['reason'];
+      details: string;
+    }
+  | { type: 'block_player'; blockedAccountId: string }
+  | { type: 'add_friend'; friendAccountId: string }
+  | {
+      type: 'create_tournament';
+      name: string;
+      schoolTag: string;
+      arenaId: MultiplayerArenaId;
+      maxParticipants: 4 | 8;
+    }
+  | { type: 'join_tournament'; tournamentId: string }
+  | { type: 'start_tournament'; tournamentId: string }
+  | {
+      type: 'create_announcement';
+      title: string;
+      body: string;
+      category: SchoolAnnouncement['category'];
+      schoolTag: string;
+    };
 
 export type ServerMessage =
   | {
       type: 'welcome';
       playerId: string;
+      accountId?: string;
       reconnectToken: string;
       identity: OnlinePlayerIdentity;
+      profile?: PersistentPlayerProfile;
       serverTimeMs: number;
     }
-  | { type: 'profile_updated'; identity: OnlinePlayerIdentity }
+  | { type: 'profile_updated'; identity: OnlinePlayerIdentity; profile?: PersistentPlayerProfile }
   | { type: 'error'; code: string; message: string }
   | {
       type: 'queue_status';
       status: MatchmakingStatus;
+      queueMode?: QueueMode;
       waitSeconds: number;
       queueSize: number;
       matchId?: string;
@@ -349,4 +415,7 @@ export type ServerMessage =
     }
   | { type: 'match_result'; result: OnlineMatchResultPayload }
   | { type: 'rematch_status'; votes: string[]; starting: boolean }
-  | { type: 'pong'; clientTimeMs: number; serverTimeMs: number };
+  | { type: 'pong'; clientTimeMs: number; serverTimeMs: number }
+  | { type: 'leaderboard_data'; global: LeaderboardEntry[]; school: LeaderboardEntry[]; schoolTag: string | null }
+  | { type: 'community_state'; announcements: SchoolAnnouncement[]; tournaments: SchoolTournament[] }
+  | { type: 'action_notice'; message: string };

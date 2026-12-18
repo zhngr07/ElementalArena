@@ -410,8 +410,13 @@ export class FighterController {
 
   /**
    * Reconciles local player state with authoritative server snapshot while preserving smooth local prediction.
+   * When reconciledTarget is provided (after replaying unacknowledged inputs), drift against running/dashing
+   * is virtually eliminated.
    */
-  applyAuthoritativeLocalState(sync: NetworkFighterSync): void {
+  applyAuthoritativeLocalState(
+    sync: NetworkFighterSync,
+    reconciledTarget?: { x: number; z: number },
+  ): void {
     this.combat.hp = sync.hp;
     this.combat.maxHp = sync.maxHp;
     this.combat.energy = sync.energy;
@@ -431,33 +436,36 @@ export class FighterController {
     this.combat.combo.totalHits = sync.comboHits;
     this.combat.combo.routeLabel = sync.comboRouteLabel;
     this.combat.cooldowns.attack = sync.cooldowns.attack;
-    this.combat.cooldowns.dodge = sync.cooldowns.dodge;
+    this.combat.cooldowns.dodge = Math.min(this.combat.cooldowns.dodge, sync.cooldowns.dodge + 0.08);
     this.combat.cooldowns.abilities = { ...sync.cooldowns.abilities };
 
-    // Smooth positional reconciliation if client prediction drifts from authoritative server state
-    const errDist = Math.hypot(sync.x - this.body.x, sync.z - this.body.z);
-    if (errDist > 1.65) {
-      this.body.x = sync.x;
+    const targetX = reconciledTarget?.x ?? sync.x;
+    const targetZ = reconciledTarget?.z ?? sync.z;
+
+    // Smooth positional reconciliation if client prediction drifts from replayed authoritative state
+    const errDist = Math.hypot(targetX - this.body.x, targetZ - this.body.z);
+    if (errDist > 2.2) {
+      this.body.x = targetX;
       this.body.y = sync.y;
-      this.body.z = sync.z;
-    } else if (errDist > 0.16) {
-      const blend = Math.min(0.45, errDist * 0.35);
-      this.body.x += (sync.x - this.body.x) * blend;
-      this.body.z += (sync.z - this.body.z) * blend;
+      this.body.z = targetZ;
+    } else if (errDist > 0.14) {
+      const blend = Math.min(0.42, errDist * 0.32);
+      this.body.x += (targetX - this.body.x) * blend;
+      this.body.z += (targetZ - this.body.z) * blend;
       this.body.y += (sync.y - this.body.y) * 0.35;
     }
     this.syncCombatKinematics();
   }
 
   /**
-   * Drives local player predictive locomotion without mutating authoritative HP/cooldowns.
+   * Drives local player predictive locomotion and immediate dash/dodge impulse without mutating authoritative HP.
    */
   predictOnlineLocalMovement(
     dt: number,
     input: InputSnapshot,
     cameraYaw: number,
     opponent: FighterController,
-  ): { wishX: number; wishZ: number; aimYaw: number } {
+  ): { wishX: number; wishZ: number; aimYaw: number; predictedDodge: boolean } {
     const fwdX = Math.sin(cameraYaw);
     const fwdZ = Math.cos(cameraYaw);
     const rightX = -Math.cos(cameraYaw);
@@ -476,17 +484,49 @@ export class FighterController {
     const oppDist = Math.hypot(toOppX, toOppZ);
     const aimYaw = oppDist < 26 ? Math.atan2(toOppX, toOppZ) : cameraYaw;
 
+    // Tick local dodge timers smoothly so dash impulse finishes responsively
+    if (this.combat.dodgeTimer > 0) {
+      this.combat.dodgeTimer = Math.max(0, this.combat.dodgeTimer - dt);
+    }
+    if (this.combat.cooldowns.dodge > 0) {
+      this.combat.cooldowns.dodge = Math.max(0, this.combat.cooldowns.dodge - dt);
+    }
+
     if (this.combat.hp <= 0 || this.combat.stunTimer > 0) {
       this.body.vx = 0;
       this.body.vz = 0;
       this.smoothedSpeed = 0;
-      return { wishX, wishZ, aimYaw };
+      return { wishX, wishZ, aimYaw, predictedDodge: false };
+    }
+
+    // Immediate local dash/dodge prediction (eliminates Shift RTT lag)
+    let predictedDodge = false;
+    if (
+      input.dodgeBuffered &&
+      !this.combat.castingSlot &&
+      this.combat.cooldowns.dodge <= 0 &&
+      this.combat.dodgeTimer <= 0 &&
+      this.combat.energy >= 18
+    ) {
+      const dirX = wishLen > 0.1 ? wishX : Math.sin(this.yaw);
+      const dirZ = wishLen > 0.1 ? wishZ : Math.cos(this.yaw);
+      if (DodgeSystem.triggerDodge(this.combat, dirX, dirZ)) {
+        this.yaw = this.combat.yaw;
+        predictedDodge = true;
+      }
     }
 
     if (input.jumpBuffered && this.body.grounded && !this.combat.castingSlot) {
       this.body.vy = JUMP_VELOCITY;
       this.body.grounded = false;
       this.animController.triggerJumpSquash();
+    }
+
+    if (this.combat.dodgeTimer > 0) {
+      this.body.vx = this.combat.knockbackVx;
+      this.body.vz = this.combat.knockbackVz;
+      this.syncCombatKinematics();
+      return { wishX, wishZ, aimYaw, predictedDodge };
     }
 
     let targetSpeed = 0;
@@ -524,7 +564,7 @@ export class FighterController {
     this.body.vx = wishX * this.smoothedSpeed;
     this.body.vz = wishZ * this.smoothedSpeed;
     this.syncCombatKinematics();
-    return { wishX, wishZ, aimYaw };
+    return { wishX, wishZ, aimYaw, predictedDodge };
   }
 
   /**

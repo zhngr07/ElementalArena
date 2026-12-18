@@ -9,6 +9,8 @@ export class AudioEngine {
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
   private envNoiseSrc: AudioBufferSourceNode | null = null;
+  private envFilter: BiquadFilterNode | null = null;
+  private envAmbienceProfile: 'temple_wind' | 'volcanic_rumble' | 'glacial_breeze' | 'high_altitude_wind' | 'forest_breeze' = 'temple_wind';
   private droneStarted = false;
   private envStarted = false;
   private soundVolume = 0.75;
@@ -36,6 +38,7 @@ export class AudioEngine {
         }
       };
       window.addEventListener('pointerdown', unlock, { passive: true });
+      window.addEventListener('touchstart', unlock, { passive: true });
       window.addEventListener('keydown', unlock, { passive: true });
     }
   }
@@ -124,13 +127,44 @@ export class AudioEngine {
     src.loop = true;
 
     const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 340;
-    filter.Q.value = 0.7;
+    this.envFilter = filter;
+    this.applyAmbienceFilterParams(filter, this.envAmbienceProfile);
 
     src.connect(filter).connect(this.environmentGain);
     src.start();
     this.envNoiseSrc = src;
+  }
+
+  private applyAmbienceFilterParams(
+    filter: BiquadFilterNode,
+    profile: 'temple_wind' | 'volcanic_rumble' | 'glacial_breeze' | 'high_altitude_wind' | 'forest_breeze',
+  ): void {
+    const now = this.ctx?.currentTime ?? 0;
+    const cfg = {
+      temple_wind: { type: 'bandpass' as BiquadFilterType, freq: 340, q: 0.7 },
+      volcanic_rumble: { type: 'lowpass' as BiquadFilterType, freq: 145, q: 1.6 },
+      glacial_breeze: { type: 'bandpass' as BiquadFilterType, freq: 920, q: 1.1 },
+      high_altitude_wind: { type: 'bandpass' as BiquadFilterType, freq: 640, q: 0.55 },
+      forest_breeze: { type: 'bandpass' as BiquadFilterType, freq: 510, q: 0.85 },
+    }[profile];
+
+    filter.type = cfg.type;
+    if (this.ctx) {
+      filter.frequency.setTargetAtTime(cfg.freq, now, 0.25);
+      filter.Q.setTargetAtTime(cfg.q, now, 0.25);
+    } else {
+      filter.frequency.value = cfg.freq;
+      filter.Q.value = cfg.q;
+    }
+  }
+
+  setArenaAmbience(
+    profile: 'temple_wind' | 'volcanic_rumble' | 'glacial_breeze' | 'high_altitude_wind' | 'forest_breeze',
+  ): void {
+    this.envAmbienceProfile = profile;
+    if (this.envFilter) {
+      this.applyAmbienceFilterParams(this.envFilter, profile);
+    }
   }
 
   startAmbientMusic(): void {

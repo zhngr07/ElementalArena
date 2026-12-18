@@ -58,6 +58,9 @@ interface ServerFighterRuntime {
 export interface MatchBroadcastCallbacks {
   sendToPlayer: (playerId: string, payload: unknown) => void;
   onMatchFinished: (matchId: string) => void;
+  onRecordMatchResult?: (
+    result: OnlineMatchResultPayload,
+  ) => Record<string, import('../shared/multiplayerProtocol.ts').RankedMatchRewardDTO> | undefined;
 }
 
 const SERVER_TICK_RATE = 30;
@@ -115,6 +118,7 @@ export class MultiplayerMatch {
     this.config = {
       arenaId: config.arenaId,
       durationSeconds: Math.max(60, Math.min(300, config.durationSeconds || 180)),
+      queueMode: config.queueMode ?? 'casual',
     };
     this.timeRemaining = this.config.durationSeconds;
     this.callbacks = callbacks;
@@ -1105,6 +1109,7 @@ export class MultiplayerMatch {
 
     const summarize = (f: ServerFighterRuntime) => ({
       playerId: f.playerId,
+      accountId: f.identity.accountId,
       displayName: f.identity.displayName,
       element: f.combat.element,
       hpRemaining: Math.round(f.combat.hp),
@@ -1123,6 +1128,7 @@ export class MultiplayerMatch {
     this.resultPayload = {
       matchId: this.matchId,
       arenaId: this.config.arenaId,
+      queueMode: this.config.queueMode ?? 'casual',
       durationSeconds: Math.round(this.matchElapsed),
       winnerId,
       loserId,
@@ -1130,6 +1136,11 @@ export class MultiplayerMatch {
       rematchVotes: [],
       players: [summarize(this.fighters[0]), summarize(this.fighters[1])],
     };
+
+    const rewards = this.callbacks.onRecordMatchResult?.(this.resultPayload);
+    if (rewards) {
+      this.resultPayload.rankedRewards = rewards;
+    }
 
     for (const f of this.fighters) {
       if (f.identity.connected) {

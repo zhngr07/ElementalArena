@@ -5,6 +5,13 @@ interface BufferedSample {
   state: NetworkFighterSync;
 }
 
+export interface PendingPredictedInput {
+  seq: number;
+  dt: number;
+  vx: number;
+  vz: number;
+}
+
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = (b - a) % (Math.PI * 2);
   if (diff > Math.PI) diff -= Math.PI * 2;
@@ -15,19 +22,44 @@ function lerpAngle(a: number, b: number, t: number): number {
 /**
  * Buffers timestamped remote fighter snapshots from the server (~30 Hz) and
  * smoothly interpolates remote position, velocity, and facing angle at 60+ fps
- * with an adaptive ~70ms jitter buffer so remote characters never teleport.
+ * with an adaptive jitter buffer (45ms..135ms) so remote movement and dashes
+ * stay fluid without excessive delay or teleporting.
  */
 export class RemoteSnapshotBuffer {
   private samples: BufferedSample[] = [];
-  private readonly interpDelayMs = 70;
+  private interpDelayMs = 62;
+  private lastRecvMs: number | null = null;
+  private jitterMs = 8;
 
   clear(): void {
     this.samples = [];
+    this.lastRecvMs = null;
+    this.jitterMs = 8;
+    this.interpDelayMs = 62;
+  }
+
+  getInterpDelayMs(): number {
+    return Math.round(this.interpDelayMs);
+  }
+
+  getJitterMs(): number {
+    return Math.round(this.jitterMs);
   }
 
   push(state: NetworkFighterSync, recvTimeMs = performance.now()): void {
+    if (this.lastRecvMs !== null) {
+      const interval = recvTimeMs - this.lastRecvMs;
+      const expectedMs = 33.3;
+      const dev = Math.abs(interval - expectedMs);
+      this.jitterMs += (Math.min(80, dev) - this.jitterMs) * 0.2;
+      // Target ~1.5x expected snapshot interval + 2x jitter, bounded tightly for snappy feel
+      const targetDelay = Math.max(45, Math.min(135, 42 + this.jitterMs * 1.8));
+      this.interpDelayMs += (targetDelay - this.interpDelayMs) * 0.15;
+    }
+    this.lastRecvMs = recvTimeMs;
+
     this.samples.push({ recvTimeMs, state });
-    if (this.samples.length > 24) {
+    if (this.samples.length > 28) {
       this.samples.shift();
     }
   }
@@ -60,14 +92,66 @@ export class RemoteSnapshotBuffer {
       }
     }
 
-    // Small bounded extrapolation (max 90ms) when awaiting next packet
+    // Small bounded extrapolation (max 95ms) when awaiting the next packet
     const latest = this.samples[this.samples.length - 1];
-    const extraSec = Math.min(0.09, Math.max(0, (renderTime - latest.recvTimeMs) / 1000));
+    const extraSec = Math.min(0.095, Math.max(0, (renderTime - latest.recvTimeMs) / 1000));
     return {
       ...latest.state,
       x: latest.state.x + latest.state.vx * extraSec,
       y: Math.max(0, latest.state.y + latest.state.vy * extraSec),
       z: latest.state.z + latest.state.vz * extraSec,
     };
+  }
+}
+
+/**
+ * Tracks locally predicted movement/dash displacements tagged by input seq.
+ * On each authoritative snapshot, acknowledged entries (seq <= ackSeq) are pruned
+ * and unacknowledged entries are replayed on top of the server coordinates so
+ * running and dashing never rubber-band backward against in-flight packets.
+ */
+export class PredictionReconciliationBuffer {
+  private pending: PendingPredictedInput[] = [];
+  private readonly maxEntries = 64;
+
+  clear(): void {
+    this.pending = [];
+  }
+
+  record(entry: PendingPredictedInput): void {
+    this.pending.push(entry);
+    if (this.pending.length > this.maxEntries) {
+      this.pending.shift();
+    }
+  }
+
+  getPendingCount(): number {
+    return this.pending.length;
+  }
+
+  reconcile(
+    serverX: number,
+    serverZ: number,
+    ackSeq: number,
+    arenaRadius = 31.2,
+  ): { x: number; z: number } {
+    if (ackSeq > 0) {
+      this.pending = this.pending.filter((item) => item.seq > ackSeq);
+    }
+
+    let x = serverX;
+    let z = serverZ;
+    for (const item of this.pending) {
+      x += item.vx * item.dt;
+      z += item.vz * item.dt;
+    }
+
+    const r = Math.hypot(x, z);
+    if (r > arenaRadius) {
+      const s = arenaRadius / r;
+      x *= s;
+      z *= s;
+    }
+    return { x, z };
   }
 }

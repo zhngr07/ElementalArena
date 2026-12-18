@@ -7,6 +7,8 @@ import {
   RefreshCw,
   Shield,
   Swords,
+  Trophy,
+  User,
   Users,
   Wifi,
   WifiOff,
@@ -18,20 +20,30 @@ import {
   MULTIPLAYER_ARENA_ORDER,
   type MultiplayerArenaId,
 } from '../../shared/ArenaConfigs';
+import type {
+  PlayerReportRecord,
+  QueueMode,
+  SchoolAnnouncement,
+} from '../../shared/competitive';
 import type { LocalOnlineMatchHistoryEntry } from '../../shared/multiplayerProtocol';
 import type { OnlineSessionState } from '../multiplayer/OnlineClient';
 import { ElementGlyph } from '../UI/ElementGlyph';
+import { CommunityPanel } from './CommunityPanel';
+import { LeaderboardPanel } from './LeaderboardPanel';
+import { ProfilePanel } from './ProfilePanel';
 
 interface OnlineMenuProps {
   onlineState: OnlineSessionState;
   displayName: string;
+  schoolAffiliation: string;
   selectedElement: ElementId;
   playerLevel: number;
   matchHistory: LocalOnlineMatchHistoryEntry[];
   onRetryConnect: () => void;
   onSaveDisplayName: (name: string) => void;
+  onSaveSchoolAffiliation: (school: string) => void;
   onSelectElement: (element: ElementId) => void;
-  onJoinQueue: () => void;
+  onJoinQueue: (queueMode: QueueMode, arenaId?: MultiplayerArenaId) => void;
   onLeaveQueue: () => void;
   onCreateRoom: (arenaId: MultiplayerArenaId, durationSeconds: number) => void;
   onJoinRoom: (roomCode: string) => void;
@@ -39,19 +51,51 @@ interface OnlineMenuProps {
   onSetRoomReady: (ready: boolean) => void;
   onStartRoomMatch: () => void;
   onLeaveRoom: () => void;
+  onRequestLeaderboard: (schoolTag: string) => void;
+  onRequestCommunityState: () => void;
+  onCreateAnnouncement: (args: {
+    title: string;
+    body: string;
+    category: SchoolAnnouncement['category'];
+    schoolTag: string;
+  }) => void;
+  onCreateTournament: (args: {
+    name: string;
+    schoolTag: string;
+    arenaId: MultiplayerArenaId;
+    maxParticipants: 4 | 8;
+  }) => void;
+  onJoinTournament: (tournamentId: string) => void;
+  onStartTournament: (tournamentId: string) => void;
+  onAddFriend: (accountId: string) => void;
+  onBlockPlayer: (accountId: string) => void;
+  onReportPlayer: (args: {
+    reportedAccountId: string;
+    reportedDisplayName: string;
+    reason: PlayerReportRecord['reason'];
+    details: string;
+  }) => void;
   onBackToMainMenu: () => void;
 }
 
-type OnlineTab = 'quick_match' | 'private_room' | 'history';
+type OnlineTab =
+  | 'quick_match'
+  | 'private_room'
+  | 'leaderboard'
+  | 'community'
+  | 'profile'
+  | 'history';
 
 export function OnlineMenu({
   onlineState,
   displayName,
+  schoolAffiliation,
   selectedElement,
   playerLevel,
   matchHistory,
   onRetryConnect,
   onSaveDisplayName,
+  onSaveSchoolAffiliation,
   onSelectElement,
   onJoinQueue,
   onLeaveQueue,
@@ -61,12 +105,24 @@ export function OnlineMenu({
   onSetRoomReady,
   onStartRoomMatch,
   onLeaveRoom,
+  onRequestLeaderboard,
+  onRequestCommunityState,
+  onCreateAnnouncement,
+  onCreateTournament,
+  onJoinTournament,
+  onStartTournament,
+  onAddFriend,
+  onBlockPlayer,
+  onReportPlayer,
   onBackToMainMenu,
 }: OnlineMenuProps) {
   const [activeTab, setActiveTab] = useState<OnlineTab>('quick_match');
   const [nameInput, setNameInput] = useState(displayName);
+  const [schoolInput, setSchoolInput] = useState(schoolAffiliation);
+  const [queueMode, setQueueMode] = useState<QueueMode>('casual');
+  const [queueArenaId, setQueueArenaId] = useState<MultiplayerArenaId>('elemental_temple');
   const [roomCodeInput, setRoomCodeInput] = useState('');
-  const [selectedArenaId, setSelectedArenaId] = useState<MultiplayerArenaId>('sanctum_stone');
+  const [selectedArenaId, setSelectedArenaId] = useState<MultiplayerArenaId>('elemental_temple');
   const [selectedDuration, setSelectedDuration] = useState<number>(180);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -100,7 +156,7 @@ export function OnlineMenu({
 
   const queueStatusLabel =
     onlineState.queueStatus === 'queued'
-      ? 'Searching for opponent...'
+      ? `Searching ${onlineState.queueMode === 'ranked' ? 'Ranked' : 'Casual'} opponent...`
       : onlineState.queueStatus === 'match_found'
         ? 'Match Found!'
         : onlineState.queueStatus === 'connecting'
@@ -119,21 +175,30 @@ export function OnlineMenu({
     }
   };
 
+  const switchTab = (tab: OnlineTab) => {
+    setActiveTab(tab);
+    if (tab === 'leaderboard' && isConnected) {
+      onRequestLeaderboard(schoolInput.trim() || 'OQU School');
+    } else if (tab === 'community' && isConnected) {
+      onRequestCommunityState();
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-[#070a10]/92">
-      <div className="w-full max-w-5xl max-h-[92vh] overflow-y-auto bg-[#0d1119] border border-[#d99b43]/40 p-5 md:p-7 flex flex-col gap-5">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-3 md:p-6 bg-[#070a10]/92">
+      <div className="w-full max-w-6xl max-h-[94vh] overflow-y-auto bg-[#0d1119] border border-[#d99b43]/40 p-4 md:p-6 flex flex-col gap-4">
         {/* Header Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3.5">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-[0.14em] text-[#f3f0ea]">
-              ONLINE 1v1 ARENA
+            <h1 className="font-display text-xl md:text-2xl font-bold tracking-[0.14em] text-[#f3f0ea]">
+              ONLINE COMPETITIVE LOBBY
             </h1>
             <p className="text-xs text-[#9aa4b4] mt-0.5">
-              Server-authoritative real-time elemental duels across connected players
+              Ranked &amp; Casual 1v1, Private Rooms, Leaderboards, and OQU School Community
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <div
               data-testid="online-connection-badge"
               className="flex items-center gap-2 px-3 py-1.5 bg-[#090c12] border border-white/15 text-xs"
@@ -150,6 +215,11 @@ export function OnlineMenu({
               <span data-testid="online-ping-readout" className="font-mono-num text-[#f7e1b5]">
                 {onlineState.pingMs !== null ? `${onlineState.pingMs} ms` : '-- ms'}
               </span>
+              {onlineState.pingMs !== null && (
+                <span className="font-mono-num text-[10px] text-[#9aa4b4]">
+                  (±{onlineState.jitterMs}ms)
+                </span>
+              )}
             </div>
 
             {!isConnected && (
@@ -174,29 +244,37 @@ export function OnlineMenu({
           </div>
         </div>
 
-        {/* Connection / Validation Error Banner */}
+        {/* Notices / Error Banners */}
         {(onlineState.connectionError || onlineState.serverError) && (
           <div
             data-testid="online-error-banner"
-            className="bg-[#231215] border border-red-400/50 px-4 py-2.5 text-xs text-[#fecaca] flex items-center justify-between gap-3"
+            className="bg-[#231215] border border-red-400/50 px-4 py-2 text-xs text-[#fecaca]"
           >
-            <span>{onlineState.serverError || onlineState.connectionError}</span>
+            {onlineState.serverError || onlineState.connectionError}
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {onlineState.actionNotice && (
+          <div className="bg-[#0e201b] border border-[#4ade80]/45 px-4 py-2 text-xs text-[#86efac]">
+            {onlineState.actionNotice}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left Column: Player Identity & Element */}
-          <div className="lg:col-span-4 flex flex-col gap-4 bg-[#090c12] border border-white/10 p-4">
+          <div className="lg:col-span-3 flex flex-col gap-3.5 bg-[#090c12] border border-white/10 p-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-2">
               <span className="font-display text-xs font-bold tracking-widest text-[#d99b43] uppercase">
-                Player Identity
+                Identity
               </span>
-              <span className="font-mono-num text-[11px] text-[#fde68a]">Lv.{playerLevel}</span>
+              <span className="font-mono-num text-[11px] text-[#fde68a]">
+                {onlineState.profile ? `${onlineState.profile.mmr} MMR` : `Lv.${playerLevel}`}
+              </span>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1">
               <label htmlFor="online-name-input" className="block text-[11px] text-[#9aa4b4]">
-                Display Name (2–18 chars, server validated)
+                Display Name
               </label>
               <div className="flex gap-1.5">
                 <input
@@ -206,30 +284,49 @@ export function OnlineMenu({
                   maxLength={18}
                   value={nameInput}
                   onChange={(e) => setNameInput(e.target.value)}
-                  className="flex-1 min-w-0 bg-[#121722] border border-white/15 px-3 py-1.5 text-sm text-[#f3f0ea] focus:outline-none focus:border-[#d99b43]"
+                  className="flex-1 min-w-0 bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea] focus:outline-none focus:border-[#d99b43]"
                   placeholder="Enter display name"
                 />
                 <button
                   type="button"
                   data-testid="online-save-name-btn"
                   onClick={() => onSaveDisplayName(nameInput)}
-                  className="px-3 py-1.5 text-xs font-display font-bold text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer shrink-0"
+                  className="px-2.5 py-1.5 text-xs font-display font-bold text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer shrink-0"
                 >
                   Save
                 </button>
               </div>
-              {onlineState.playerId && (
-                <div className="text-[10px] font-mono-num text-[#64748b] truncate">
-                  Server ID: {onlineState.playerId}
-                </div>
-              )}
             </div>
 
-            <div className="space-y-2 pt-1">
+            <div className="space-y-1">
+              <label htmlFor="online-school-input" className="block text-[11px] text-[#9aa4b4]">
+                School / Community Tag (optional)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  id="online-school-input"
+                  type="text"
+                  maxLength={24}
+                  value={schoolInput}
+                  onChange={(e) => setSchoolInput(e.target.value)}
+                  className="flex-1 min-w-0 bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea] focus:outline-none focus:border-[#38bdf8]"
+                  placeholder="e.g. OQU School"
+                />
+                <button
+                  type="button"
+                  onClick={() => onSaveSchoolAffiliation(schoolInput)}
+                  className="px-2.5 py-1.5 text-xs font-display font-bold text-[#0b0d12] bg-[#38bdf8] hover:bg-[#7dd3fc] cursor-pointer shrink-0"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
               <div className="text-[11px] text-[#9aa4b4] uppercase tracking-wider font-semibold">
                 Elemental Affinity
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 {ELEMENT_ORDER.map((el) => {
                   const meta = ELEMENT_DEFINITIONS[el];
                   const active = selectedElement === el;
@@ -239,17 +336,16 @@ export function OnlineMenu({
                       type="button"
                       data-testid={`online-element-${el}`}
                       onClick={() => onSelectElement(el)}
-                      className={`p-2.5 text-left border flex items-center gap-2 transition-colors cursor-pointer ${
+                      className={`p-2 text-left border flex items-center gap-1.5 transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#192233] border-[#d99b43] text-[#f3f0ea]'
                           : 'bg-[#0d1119] border-white/10 text-[#cbd5e1] hover:border-white/30'
                       }`}
                     >
-                      <ElementGlyph element={el} size={20} />
-                      <div className="min-w-0">
-                        <div className="font-display text-xs font-bold truncate">{meta.name}</div>
-                        <div className="text-[10px] text-[#9aa4b4] truncate">{meta.title}</div>
-                      </div>
+                      <ElementGlyph element={el} size={18} />
+                      <span className="font-display text-[11px] font-bold truncate">
+                        {meta.name}
+                      </span>
                     </button>
                   );
                 })}
@@ -257,81 +353,128 @@ export function OnlineMenu({
             </div>
           </div>
 
-          {/* Right Column: Matchmaking, Private Rooms, History */}
-          <div className="lg:col-span-8 flex flex-col gap-4">
-            {/* Mode Navigation Tabs */}
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                data-testid="tab-quick-match"
-                onClick={() => setActiveTab('quick_match')}
-                className={`py-2.5 px-3 flex items-center justify-center gap-2 font-display text-xs font-bold tracking-wider border cursor-pointer ${
-                  activeTab === 'quick_match'
-                    ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                    : 'bg-[#090c12] text-[#cbd5e1] border-white/15 hover:border-white/30'
-                }`}
-              >
-                <Swords size={14} />
-                <span>QUICK MATCH</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="tab-private-room"
-                onClick={() => setActiveTab('private_room')}
-                className={`py-2.5 px-3 flex items-center justify-center gap-2 font-display text-xs font-bold tracking-wider border cursor-pointer ${
-                  activeTab === 'private_room'
-                    ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                    : 'bg-[#090c12] text-[#cbd5e1] border-white/15 hover:border-white/30'
-                }`}
-              >
-                <KeyRound size={14} />
-                <span>PRIVATE ROOM</span>
-              </button>
-
-              <button
-                type="button"
-                data-testid="tab-online-history"
-                onClick={() => setActiveTab('history')}
-                className={`py-2.5 px-3 flex items-center justify-center gap-2 font-display text-xs font-bold tracking-wider border cursor-pointer ${
-                  activeTab === 'history'
-                    ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                    : 'bg-[#090c12] text-[#cbd5e1] border-white/15 hover:border-white/30'
-                }`}
-              >
-                <History size={14} />
-                <span>MATCH HISTORY</span>
-              </button>
+          {/* Right Column: Tabs & Content */}
+          <div className="lg:col-span-9 flex flex-col gap-3.5">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+              {(
+                [
+                  { id: 'quick_match', label: 'QUEUE', icon: Swords, testId: 'tab-quick-match' },
+                  { id: 'private_room', label: 'PRIVATE', icon: KeyRound, testId: 'tab-private-room' },
+                  { id: 'leaderboard', label: 'RANKINGS', icon: Trophy, testId: 'tab-leaderboard' },
+                  { id: 'community', label: 'OQU HUB', icon: Users, testId: 'tab-community' },
+                  { id: 'profile', label: 'PROFILE', icon: User, testId: 'tab-profile' },
+                  { id: 'history', label: 'HISTORY', icon: History, testId: 'tab-online-history' },
+                ] as const
+              ).map(({ id, label, icon: Icon, testId }) => (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={testId}
+                  onClick={() => switchTab(id)}
+                  className={`py-2 px-2 flex items-center justify-center gap-1.5 font-display text-[11px] font-bold tracking-wider border cursor-pointer ${
+                    activeTab === id
+                      ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                      : 'bg-[#090c12] text-[#cbd5e1] border-white/15 hover:border-white/30'
+                  }`}
+                >
+                  <Icon size={13} />
+                  <span>{label}</span>
+                </button>
+              ))}
             </div>
 
-            {/* TAB 1: QUICK MATCH */}
+            {/* TAB 1: QUICK MATCH (CASUAL / RANKED) */}
             {activeTab === 'quick_match' && (
-              <div className="bg-[#090c12] border border-white/10 p-5 flex flex-col gap-4 min-h-[280px] justify-between">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h2 className="font-display text-lg font-bold text-[#f3f0ea]">
-                      1v1 Ranked Matchmaking
-                    </h2>
-                    <span className="font-mono-num text-xs text-[#9aa4b4]">
-                      Sanctum Arena · 180s
-                    </span>
+              <div className="bg-[#090c12] border border-white/10 p-5 flex flex-col gap-4 min-h-[290px] justify-between">
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-display text-lg font-bold text-[#f3f0ea]">
+                        1v1 Live Matchmaking
+                      </h2>
+                      <p className="text-xs text-[#9aa4b4] mt-0.5">
+                        Server-authoritative duels with prediction reconciliation. Never uses AI substitutes.
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="queue-mode-casual"
+                        disabled={onlineState.queueStatus !== 'idle'}
+                        onClick={() => setQueueMode('casual')}
+                        className={`px-3.5 py-1.5 text-xs font-display font-bold border cursor-pointer disabled:opacity-50 ${
+                          queueMode === 'casual'
+                            ? 'bg-[#38bdf8] text-[#0b0d12] border-[#7dd3fc]'
+                            : 'bg-[#121722] text-[#cbd5e1] border-white/15'
+                        }`}
+                      >
+                        CASUAL
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="queue-mode-ranked"
+                        disabled={onlineState.queueStatus !== 'idle'}
+                        onClick={() => setQueueMode('ranked')}
+                        className={`px-3.5 py-1.5 text-xs font-display font-bold border cursor-pointer disabled:opacity-50 ${
+                          queueMode === 'ranked'
+                            ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                            : 'bg-[#121722] text-[#cbd5e1] border-white/15'
+                        }`}
+                      >
+                        RANKED MMR
+                      </button>
+                    </div>
                   </div>
-                  <p className="text-xs text-[#9aa4b4] leading-relaxed">
-                    Enter the live matchmaking queue to battle another connected player in real time.
-                    Only genuine human opponents on the server are matched — never AI substitutes.
-                  </p>
+
+                  {/* Preferred Arena Selector (5 Biomes) */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] uppercase tracking-wider text-[#9aa4b4] font-semibold">
+                      Preferred Arena (5 Biomes)
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                      {MULTIPLAYER_ARENA_ORDER.map((id) => {
+                        const a = MULTIPLAYER_ARENAS[id];
+                        const active = queueArenaId === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setQueueArenaId(id)}
+                            className={`p-2 text-left border cursor-pointer ${
+                              active
+                                ? 'bg-[#192233] border-[#d99b43] text-[#f3f0ea]'
+                                : 'bg-[#0d1119] border-white/10 text-[#cbd5e1] hover:border-white/30'
+                            }`}
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="w-2.5 h-2.5 shrink-0 border border-white/25"
+                                style={{ backgroundColor: a.palette.sunGlowHex }}
+                              />
+                              <span className="text-[11px] font-display font-bold truncate">
+                                {a.name}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-[#9aa4b4] truncate mt-0.5">
+                              {a.biomeTag}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 {onlineState.queueStatus === 'idle' ? (
-                  <div className="space-y-3">
+                  <div className="space-y-2">
                     <button
                       type="button"
                       data-testid="quick-match-btn"
                       disabled={!isConnected || Boolean(room)}
-                      onClick={onJoinQueue}
+                      onClick={() => onJoinQueue(queueMode, queueArenaId)}
                       className="w-full py-3.5 font-display text-sm font-bold tracking-[0.16em] text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                     >
-                      FIND QUICK MATCH
+                      {queueMode === 'ranked' ? 'FIND RANKED MATCH' : 'FIND CASUAL MATCH'}
                     </button>
                     {room && (
                       <p className="text-[11px] text-[#fbbf24]">
@@ -378,18 +521,16 @@ export function OnlineMenu({
 
             {/* TAB 2: PRIVATE ROOMS */}
             {activeTab === 'private_room' && (
-              <div className="bg-[#090c12] border border-white/10 p-5 flex flex-col gap-4 min-h-[280px]">
+              <div className="bg-[#090c12] border border-white/10 p-5 flex flex-col gap-4 min-h-[290px]">
                 {!room ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Create Private Room */}
                     <div className="bg-[#0d1119] border border-white/10 p-4 flex flex-col gap-3">
                       <div className="font-display text-sm font-bold text-[#f7e1b5]">
                         Create Private Match
                       </div>
-
                       <div className="space-y-1">
                         <label htmlFor="room-arena-select" className="text-[11px] text-[#9aa4b4]">
-                          Arena Court
+                          Arena Biome
                         </label>
                         <select
                           id="room-arena-select"
@@ -404,7 +545,6 @@ export function OnlineMenu({
                           ))}
                         </select>
                       </div>
-
                       <div className="space-y-1">
                         <label htmlFor="room-duration-select" className="text-[11px] text-[#9aa4b4]">
                           Match Timer
@@ -420,7 +560,6 @@ export function OnlineMenu({
                           <option value={240}>240s (4 Minutes)</option>
                         </select>
                       </div>
-
                       <button
                         type="button"
                         data-testid="create-room-btn"
@@ -432,7 +571,6 @@ export function OnlineMenu({
                       </button>
                     </div>
 
-                    {/* Join Private Room */}
                     <div className="bg-[#0d1119] border border-white/10 p-4 flex flex-col gap-3">
                       <div className="font-display text-sm font-bold text-[#f3f0ea]">
                         Join by Room Code
@@ -440,7 +578,6 @@ export function OnlineMenu({
                       <p className="text-[11px] text-[#9aa4b4]">
                         Enter the 6-character code shared by the room host (2 players max per room).
                       </p>
-
                       <input
                         type="text"
                         data-testid="join-room-code-input"
@@ -450,7 +587,6 @@ export function OnlineMenu({
                         placeholder="e.g. K7P3M9"
                         className="bg-[#121722] border border-white/15 px-3 py-2 font-mono-num text-base tracking-[0.25em] text-center uppercase text-[#f7e1b5] focus:outline-none focus:border-[#d99b43]"
                       />
-
                       <button
                         type="button"
                         data-testid="join-room-btn"
@@ -463,7 +599,6 @@ export function OnlineMenu({
                     </div>
                   </div>
                 ) : (
-                  /* Active Private Room Lobby */
                   <div data-testid="private-room-lobby" className="flex flex-col gap-4">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                       <div className="flex items-center gap-3">
@@ -487,14 +622,12 @@ export function OnlineMenu({
                           <span>{copiedCode ? 'Copied' : 'Copy'}</span>
                         </button>
                       </div>
-
                       <div className="flex items-center gap-2 text-xs text-[#9aa4b4]">
                         <Users size={14} />
                         <span>{room.players.length} / 2 Duelists</span>
                       </div>
                     </div>
 
-                    {/* Host Arena & Duration Config */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <div className="text-[10px] uppercase tracking-wider text-[#9aa4b4] mb-1">
@@ -537,7 +670,6 @@ export function OnlineMenu({
                       </div>
                     </div>
 
-                    {/* 2 Player Slots */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {[0, 1].map((slotIdx) => {
                         const member = room.players[slotIdx];
@@ -565,7 +697,8 @@ export function OnlineMenu({
                                   {member.playerId === onlineState.playerId ? ' (You)' : ''}
                                 </div>
                                 <div className="text-[11px] text-[#9aa4b4]">
-                                  {member.isHost ? 'Host' : 'Guest'} · {elMeta.name} · Lv.{member.level}
+                                  {member.isHost ? 'Host' : 'Guest'} · {elMeta.name}
+                                  {member.mmr ? ` · ${member.mmr} MMR` : ''}
                                 </div>
                               </div>
                             </div>
@@ -583,7 +716,6 @@ export function OnlineMenu({
                       })}
                     </div>
 
-                    {/* Room Controls */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-white/10">
                       <button
                         type="button"
@@ -593,7 +725,6 @@ export function OnlineMenu({
                       >
                         Leave Room
                       </button>
-
                       <div className="flex items-center gap-2">
                         {!isHost && localMember && (
                           <button
@@ -609,7 +740,6 @@ export function OnlineMenu({
                             {localMember.isReady ? 'CANCEL READY' : 'MARK READY'}
                           </button>
                         )}
-
                         {isHost && (
                           <button
                             type="button"
@@ -628,7 +758,51 @@ export function OnlineMenu({
               </div>
             )}
 
-            {/* TAB 3: LOCAL MATCH HISTORY */}
+            {/* TAB 3: LEADERBOARD */}
+            {activeTab === 'leaderboard' && (
+              <LeaderboardPanel
+                globalEntries={onlineState.leaderboardGlobal}
+                schoolEntries={onlineState.leaderboardSchool}
+                schoolTag={onlineState.leaderboardSchoolTag || schoolInput.trim() || 'OQU School'}
+                localAccountId={onlineState.accountId}
+                connected={isConnected}
+                onRefresh={onRequestLeaderboard}
+              />
+            )}
+
+            {/* TAB 4: OQU SCHOOL COMMUNITY */}
+            {activeTab === 'community' && (
+              <CommunityPanel
+                connected={isConnected}
+                localAccountId={onlineState.accountId}
+                schoolTag={schoolInput.trim() || 'OQU School'}
+                friends={onlineState.profile?.friendIds ?? []}
+                blockedIds={onlineState.profile?.blockedAccountIds ?? []}
+                announcements={onlineState.announcements}
+                tournaments={onlineState.tournaments}
+                onRefresh={onRequestCommunityState}
+                onCreateAnnouncement={onCreateAnnouncement}
+                onCreateTournament={onCreateTournament}
+                onJoinTournament={onJoinTournament}
+                onStartTournament={onStartTournament}
+                onAddFriend={onAddFriend}
+                onBlockPlayer={onBlockPlayer}
+                onReportPlayer={onReportPlayer}
+              />
+            )}
+
+            {/* TAB 5: PLAYER PROFILE */}
+            {activeTab === 'profile' && (
+              <ProfilePanel
+                profile={onlineState.profile}
+                accountId={onlineState.accountId}
+                displayName={displayName}
+                schoolAffiliation={schoolInput}
+                connected={isConnected}
+              />
+            )}
+
+            {/* TAB 6: LOCAL MATCH HISTORY */}
             {activeTab === 'history' && (
               <div
                 data-testid="online-history-list"

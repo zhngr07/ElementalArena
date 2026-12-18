@@ -28,6 +28,8 @@ async function bootstrap() {
   const httpServer = http.createServer(app);
   const mpServer = new MultiplayerServer(httpServer);
 
+  mpServer.attachRestRoutes(app);
+
   app.get('/api/health', (_req, res) => {
     res.json(mpServer.getStats());
   });

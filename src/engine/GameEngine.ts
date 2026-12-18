@@ -43,14 +43,21 @@ import { ABILITY_DEFINITIONS } from '../abilities/AbilityRegistry';
 import { ELEMENT_DEFINITIONS, ELEMENT_ORDER } from '../elements/ElementDefinitions';
 import { ElementalAbilityManager } from '../elements/ElementalAbilityManager';
 import { getCosmeticById } from '../store/EconomyStore';
-import { MULTIPLAYER_ARENAS } from '../../shared/ArenaConfigs';
+import {
+  MULTIPLAYER_ARENAS,
+  normalizeArenaId,
+  type MultiplayerArenaId,
+} from '../../shared/ArenaConfigs';
 import type {
   NetworkCombatEvent,
   NetworkMatchSnapshot,
   ServerMessage,
 } from '../../shared/multiplayerProtocol';
 import type { OnlineClient } from '../multiplayer/OnlineClient';
-import { RemoteSnapshotBuffer } from '../multiplayer/SnapshotInterpolator';
+import {
+  PredictionReconciliationBuffer,
+  RemoteSnapshotBuffer,
+} from '../multiplayer/SnapshotInterpolator';
 
 export interface EngineCallbacks {
   onHudUpdate: (hud: MatchHUDState) => void;
@@ -129,10 +136,11 @@ export class GameEngine {
   private screenFlashTimer = 0;
   private winnerIsPlayer = true;
 
-  // Prototype 0.7 Online Multiplayer State
+  // Prototype 0.7 / 0.8 Online Multiplayer State
   private onlineClient: OnlineClient | null = null;
   private onlineUnsubMessages: (() => void) | null = null;
   private onlineRemoteBuffer = new RemoteSnapshotBuffer();
+  private onlinePredBuffer = new PredictionReconciliationBuffer();
   private onlineLocalPlayerId = '';
   private onlineMatchPhase: 'countdown' | 'active' | 'paused_reconnect' | 'finished' = 'countdown';
   private onlineCountdownSeconds = 3;
@@ -141,6 +149,7 @@ export class GameEngine {
   private onlineInputSeq = 0;
   private onlineInputSendTimer = 0;
   private onlineLatestSnapshot: NetworkMatchSnapshot | null = null;
+  private selectedArenaId: MultiplayerArenaId = 'elemental_temple';
 
   private callbacks: EngineCallbacks;
   private resizeObserver: ResizeObserver;
@@ -279,10 +288,22 @@ export class GameEngine {
       next.environmentVolume,
     );
     this.cameraRig.setShakeIntensity(next.cameraShakeIntensity);
+    if (next.selectedArenaId && next.selectedArenaId !== this.selectedArenaId && this.mode !== 'online') {
+      this.setArena(next.selectedArenaId);
+    }
     this.applyRendererResolution();
     if (this.simState === 'playing' || this.simState === 'paused') {
       this.emitHudSnapshot();
     }
+  }
+
+  setArena(rawArenaId: string): void {
+    const arenaId = normalizeArenaId(rawArenaId);
+    this.selectedArenaId = arenaId;
+    this.arena.loadArena(arenaId);
+    this.audio.setArenaAmbience(MULTIPLAYER_ARENAS[arenaId].palette.ambienceType);
+    this.arena.applyQualityPreset(this.settings.graphicsQuality);
+    this.renderMenuFrameImmediate();
   }
 
   applyCosmeticLoadout(equipped: EquippedCosmetics): void {
@@ -599,6 +620,7 @@ export class GameEngine {
       this.onlineUnsubMessages = null;
     }
     this.onlineRemoteBuffer.clear();
+    this.onlinePredBuffer.clear();
     this.onlineLatestSnapshot = null;
     this.onlineReconnectNotice = null;
     this.onlineReconnectGrace = 0;
@@ -644,7 +666,8 @@ export class GameEngine {
     this.onlineInputSeq = 0;
     this.onlineInputSendTimer = 0;
 
-    const arenaCfg = MULTIPLAYER_ARENAS[startMsg.arenaId];
+    const resolvedArenaId = normalizeArenaId(startMsg.arenaId);
+    const arenaCfg = MULTIPLAYER_ARENAS[resolvedArenaId];
     const localSpawn = arenaCfg.spawnPoints[localSlot];
     const remoteSpawn = arenaCfg.spawnPoints[remoteSlot];
 
@@ -664,7 +687,10 @@ export class GameEngine {
       oppSkin && (oppSkin.element === remoteInfo.element || oppSkin.element === 'all') ? oppSkin.appearance : undefined,
       oppAura?.appearance,
     );
-    this.arena.applyArenaTheme(arenaCfg.appearance);
+    this.selectedArenaId = resolvedArenaId;
+    this.arena.loadArena(resolvedArenaId);
+    this.arena.applyQualityPreset(this.settings.graphicsQuality);
+    this.audio.setArenaAmbience(arenaCfg.palette.ambienceType);
 
     this.cameraRig.resetBehindPlayer(localSpawn.x, localSpawn.z, remoteSpawn.x, remoteSpawn.z);
     this.simState = 'playing';
@@ -1424,9 +1450,19 @@ export class GameEngine {
     const canControl = this.onlineMatchPhase === 'active';
     const pred = canControl
       ? this.player.predictOnlineLocalMovement(dt, inputSnap, this.cameraRig.yaw, this.opponent)
-      : { wishX: 0, wishZ: 0, aimYaw: this.cameraRig.yaw };
+      : { wishX: 0, wishZ: 0, aimYaw: this.cameraRig.yaw, predictedDodge: false };
 
     if (canControl) {
+      if (pred.predictedDodge) {
+        this.audio.playDodge();
+        this.particles.emitElementalImpact(
+          this.player.body.x,
+          0.9,
+          this.player.body.z,
+          this.player.combat.element,
+          0.65,
+        );
+      }
       this.physics.step(dt, this.arena.props.getDynamicObstacles());
       this.player.syncCombatKinematics();
     }
@@ -1460,10 +1496,26 @@ export class GameEngine {
         facingYaw: this.player.yaw,
       });
 
+      if (canControl && (Math.hypot(this.player.body.vx, this.player.body.vz) > 0.1 || pred.predictedDodge)) {
+        this.onlinePredBuffer.record({
+          seq: this.onlineInputSeq,
+          dt,
+          vx: this.player.body.vx,
+          vz: this.player.body.vz,
+        });
+      }
+
       if (inputSnap.jumpBuffered) this.input.consumeJump();
       if (inputSnap.dodgeBuffered) this.input.consumeDodge();
       if (inputSnap.lightAttackBuffered || inputSnap.heavyAttackBuffered) this.input.consumeAttack();
       if (inputSnap.abilityBuffered) this.input.consumeAbility();
+    } else if (canControl && Math.hypot(this.player.body.vx, this.player.body.vz) > 0.1) {
+      this.onlinePredBuffer.record({
+        seq: this.onlineInputSeq,
+        dt,
+        vx: this.player.body.vx,
+        vz: this.player.body.vz,
+      });
     }
 
     const remoteSample = this.onlineRemoteBuffer.sample(performance.now());
@@ -1527,7 +1579,9 @@ export class GameEngine {
     const remoteSync = snapshot.fighters.find((f) => f.playerId !== this.onlineLocalPlayerId);
 
     if (localSync) {
-      this.player.applyAuthoritativeLocalState(localSync);
+      const ackSeq = snapshot.lastProcessedSeqByPlayer?.[this.onlineLocalPlayerId] ?? 0;
+      const reconciled = this.onlinePredBuffer.reconcile(localSync.x, localSync.z, ackSeq);
+      this.player.applyAuthoritativeLocalState(localSync, reconciled);
     }
     if (remoteSync) {
       this.opponent.applyRemoteCombatSync(remoteSync);
@@ -1747,6 +1801,8 @@ export class GameEngine {
           ? {
               connectionStatus: onlineClientState?.connectionStatus ?? 'disconnected',
               pingMs: onlineClientState?.pingMs ?? null,
+              jitterMs: onlineClientState?.jitterMs ?? this.onlineRemoteBuffer.getJitterMs(),
+              interpDelayMs: this.onlineRemoteBuffer.getInterpDelayMs(),
               countdownSeconds: Math.ceil(this.onlineCountdownSeconds),
               phase: this.onlineMatchPhase,
               reconnectNotice: this.onlineReconnectNotice,
@@ -1762,6 +1818,7 @@ export class GameEngine {
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
     this.clearActiveEffects();
+    this.arena.dispose();
     this.input.dispose();
     this.physics.dispose();
     this.audio.dispose();

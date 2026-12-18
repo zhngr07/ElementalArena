@@ -97,4 +97,11 @@ export const DEFAULT_SETTINGS: GameSettings = {
   aiDebugMode: false,
   showDamageNumbers: true,
   screenEffectsEnabled: true,
+  selectedArenaId: 'elemental_temple',
+  touchControls: {
+    mode: 'auto',
+    buttonScale: 1.0,
+    buttonOpacity: 0.8,
+    cameraSensitivity: 1.0,
+  },
 };

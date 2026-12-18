@@ -1,4 +1,9 @@
 import { Lock } from 'lucide-react';
+import {
+  MULTIPLAYER_ARENAS,
+  MULTIPLAYER_ARENA_ORDER,
+  type MultiplayerArenaId,
+} from '../../shared/ArenaConfigs';
 import type {
   AIDifficultyTier,
   AIPersonalityId,
@@ -18,6 +23,8 @@ interface ControlGuideModalProps {
   personality: AIPersonalityId;
   difficulty: AIDifficultyTier;
   progression: ProgressionState;
+  selectedArenaId?: MultiplayerArenaId;
+  onChangeArena?: (arenaId: MultiplayerArenaId) => void;
   onChangeMode: (mode: GameMode) => void;
   onChangePersonality: (personality: AIPersonalityId) => void;
   onChangeDifficulty: (tier: AIDifficultyTier) => void;
@@ -40,6 +47,8 @@ export function ControlGuideModal({
   personality,
   difficulty,
   progression,
+  selectedArenaId = 'elemental_temple',
+  onChangeArena,
   onChangeMode,
   onChangePersonality,
   onChangeDifficulty,
@@ -88,7 +97,7 @@ export function ControlGuideModal({
                       : 'bg-[#090c12] text-[#cbd5e1] border-white/10 hover:border-white/30'
                   }`}
                 >
-                  <div className="font-display text-xs font-bold tracking-wide truncate">
+                  <div className="font-display text-[11px] font-bold tracking-normal leading-tight">
                     {cfg.label}
                   </div>
                   <div
@@ -104,12 +113,53 @@ export function ControlGuideModal({
           </div>
         </div>
 
+        {/* Arena Biome Selector (5 Arenas) */}
+        {onChangeArena && (
+          <div className="space-y-2">
+            <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
+              2. Select Arena Biome
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+              {MULTIPLAYER_ARENA_ORDER.map((id) => {
+                const arena = MULTIPLAYER_ARENAS[id];
+                const active = selectedArenaId === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    data-testid={`arena-select-${id}`}
+                    onClick={() => onChangeArena(id)}
+                    className={`p-2.5 text-left border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#192233] border-[#d99b43] text-[#f3f0ea]'
+                        : 'bg-[#090c12] border-white/10 text-[#cbd5e1] hover:border-white/30'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className="w-2.5 h-2.5 shrink-0 border border-white/30"
+                        style={{ backgroundColor: arena.palette.sunGlowHex }}
+                      />
+                      <span className="font-display text-[11px] font-bold truncate">
+                        {arena.name}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-[#9aa4b4] mt-0.5 truncate">
+                      {arena.biomeTag}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* AI Personality & Difficulty Tier */}
         {mode !== 'training' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-2">
               <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-                2. Opponent AI Personality
+                3. Opponent AI Personality
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {AI_PERSONALITY_ORDER.map((pid) => {
@@ -142,7 +192,7 @@ export function ControlGuideModal({
 
             <div className="space-y-2">
               <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-                3. Opponent Progression Tier
+                4. Opponent Progression Tier
               </div>
               <div className="flex flex-col gap-1.5">
                 {TIER_ORDER.map((tierId) => {

@@ -26,6 +26,22 @@ export type CombatVfxQuality = 'standard' | 'high' | 'ultra';
 
 export type ResolutionScale = 0.75 | 1.0 | 1.25 | 1.5;
 
+export type ArenaBiomeId =
+  | 'elemental_temple'
+  | 'volcanic_domain'
+  | 'frozen_sanctuary'
+  | 'sky_kingdom'
+  | 'forgotten_forest';
+
+export type TouchControlMode = 'auto' | 'always' | 'off';
+
+export interface TouchControlSettings {
+  mode: TouchControlMode;
+  buttonScale: number; // 0.75 to 1.35
+  buttonOpacity: number; // 0.35 to 1.0
+  cameraSensitivity: number; // 0.5 to 2.0
+}
+
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
   mouseSensitivity: number; // 0.3 to 2.4
@@ -40,6 +56,8 @@ export interface GameSettings {
   aiDebugMode: boolean;
   showDamageNumbers: boolean;
   screenEffectsEnabled: boolean;
+  selectedArenaId?: ArenaBiomeId;
+  touchControls?: TouchControlSettings;
 }
 
 export type GameMode =
@@ -215,6 +233,8 @@ export interface MatchHUDState {
   online?: {
     connectionStatus: 'disconnected' | 'connecting' | 'connected' | 'unstable' | 'reconnecting';
     pingMs: number | null;
+    jitterMs?: number | null;
+    interpDelayMs?: number | null;
     countdownSeconds: number;
     phase: 'countdown' | 'active' | 'paused_reconnect' | 'finished';
     reconnectNotice: string | null;

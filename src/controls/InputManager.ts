@@ -1,4 +1,8 @@
 import type { AbilitySlot } from '../core/types';
+import { GamepadInput } from './GamepadInput';
+import { KeyboardInput } from './KeyboardInput';
+import { MouseInput } from './MouseInput';
+import { TouchInput } from './TouchInput';
 
 export interface InputSnapshot {
   moveX: number; // -1 (left) to +1 (right)
@@ -17,28 +21,15 @@ export interface InputSnapshot {
   pointerLocked: boolean;
 }
 
-const HEAVY_HOLD_THRESHOLD_SEC = 0.22;
-
 export class InputManager {
-  private heldKeys = new Set<string>();
-  private mouseLeftHeld = false;
-  private mouseLeftHoldTime = 0;
-  private leftClickFiredHeavy = false;
-  private mouseRightHeld = false;
-  private mouseDx = 0;
-  private mouseDy = 0;
-  private wheelDeltaAccum = 0;
+  readonly keyboard = new KeyboardInput();
+  readonly mouse = new MouseInput();
+  readonly touch = new TouchInput();
+  readonly gamepad = new GamepadInput();
+
   private pointerLocked = false;
   private targetElement: HTMLElement | null = null;
   private enabled = false;
-
-  // Input buffers (0.14s window so slightly early clicks/presses feel ultra-responsive)
-  private jumpBufferTimer = 0;
-  private dodgeBufferTimer = 0;
-  private lightAttackBufferTimer = 0;
-  private heavyAttackBufferTimer = 0;
-  private abilityBufferSlot: AbilitySlot | null = null;
-  private abilityBufferTimer = 0;
 
   private onPauseRequested: (() => void) | null = null;
   private onPointerLockChange: ((locked: boolean) => void) | null = null;
@@ -78,7 +69,7 @@ export class InputManager {
     try {
       this.targetElement.requestPointerLock?.();
     } catch {
-      // Headless browsers or sandboxed iframes may reject pointer lock gracefully
+      // Headless browsers or mobile/sandboxed iframes may reject pointer lock gracefully
     }
   }
 
@@ -97,20 +88,10 @@ export class InputManager {
   }
 
   clearHeldInputs = (): void => {
-    this.heldKeys.clear();
-    this.mouseLeftHeld = false;
-    this.mouseLeftHoldTime = 0;
-    this.leftClickFiredHeavy = false;
-    this.mouseRightHeld = false;
-    this.mouseDx = 0;
-    this.mouseDy = 0;
-    this.wheelDeltaAccum = 0;
-    this.jumpBufferTimer = 0;
-    this.dodgeBufferTimer = 0;
-    this.lightAttackBufferTimer = 0;
-    this.heavyAttackBufferTimer = 0;
-    this.abilityBufferSlot = null;
-    this.abilityBufferTimer = 0;
+    this.keyboard.clear();
+    this.mouse.clear();
+    this.touch.clear();
+    this.gamepad.clear();
   };
 
   private handleVisibilityChange = (): void => {
@@ -147,40 +128,17 @@ export class InputManager {
       e.preventDefault();
     }
 
-    const wasHeld = this.heldKeys.has(code);
-    this.heldKeys.add(code);
-
-    if (!wasHeld) {
-      if (code === 'Space') {
-        this.jumpBufferTimer = 0.14;
-      } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
-        this.dodgeBufferTimer = 0.14;
-      } else if (code === 'KeyV') {
-        this.heavyAttackBufferTimer = 0.15;
-      } else if (code === 'KeyQ') {
-        this.abilityBufferSlot = 'Q';
-        this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyE') {
-        this.abilityBufferSlot = 'E';
-        this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyR') {
-        this.abilityBufferSlot = 'R';
-        this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyF') {
-        this.abilityBufferSlot = 'F';
-        this.abilityBufferTimer = 0.14;
-      }
-    }
+    this.keyboard.handleKeyDown(code);
   };
 
   private handleKeyUp = (e: KeyboardEvent): void => {
-    this.heldKeys.delete(e.code);
+    this.keyboard.handleKeyUp(e.code);
   };
 
   private handleMouseDown = (e: MouseEvent): void => {
     if (!this.enabled) return;
     const target = e.target as HTMLElement | null;
-    if (target && target.closest('button, input, select, a')) {
+    if (target && target.closest('button, input, select, a, [data-touch-control="true"]')) {
       return;
     }
 
@@ -188,114 +146,84 @@ export class InputManager {
       this.requestPointerLock();
     }
 
-    if (e.button === 0) {
-      this.mouseLeftHeld = true;
-      this.mouseLeftHoldTime = 0;
-      this.leftClickFiredHeavy = false;
-    } else if (e.button === 2) {
-      this.mouseRightHeld = true;
-    }
+    this.mouse.handleMouseDown(e.button);
   };
 
   private handleMouseUp = (e: MouseEvent): void => {
-    if (e.button === 0) {
-      if (this.mouseLeftHeld && !this.leftClickFiredHeavy) {
-        // Quick tap (< 0.22s) triggers crisp Light Attack without misfiring before a Heavy Hold
-        this.lightAttackBufferTimer = 0.14;
-      }
-      this.mouseLeftHeld = false;
-      this.mouseLeftHoldTime = 0;
-      this.leftClickFiredHeavy = false;
-    }
-    if (e.button === 2) {
-      this.mouseRightHeld = false;
-    }
+    this.mouse.handleMouseUp(e.button);
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
     if (!this.enabled) return;
-    if (this.pointerLocked || this.mouseLeftHeld || e.buttons > 0) {
-      this.mouseDx += e.movementX || 0;
-      this.mouseDy += e.movementY || 0;
-    }
+    this.mouse.handleMouseMove(e.movementX || 0, e.movementY || 0, this.pointerLocked, e.buttons);
   };
 
   private handleWheel = (e: WheelEvent): void => {
     if (!this.enabled) return;
-    this.wheelDeltaAccum += Math.sign(e.deltaY) * Math.min(120, Math.abs(e.deltaY));
+    this.mouse.handleWheel(e.deltaY);
   };
 
   tickAndRead(dt: number): InputSnapshot {
-    this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
-    this.dodgeBufferTimer = Math.max(0, this.dodgeBufferTimer - dt);
-    this.lightAttackBufferTimer = Math.max(0, this.lightAttackBufferTimer - dt);
-    this.heavyAttackBufferTimer = Math.max(0, this.heavyAttackBufferTimer - dt);
-    this.abilityBufferTimer = Math.max(0, this.abilityBufferTimer - dt);
-    if (this.abilityBufferTimer === 0) {
-      this.abilityBufferSlot = null;
-    }
+    this.keyboard.tick(dt);
+    this.mouse.tick(dt);
+    this.touch.tick(dt);
+    const pad = this.gamepad.poll(dt);
 
-    // Holding LMB >= 0.22s triggers a standalone Heavy Attack directly
-    if (this.mouseLeftHeld && !this.leftClickFiredHeavy) {
-      this.mouseLeftHoldTime += dt;
-      if (this.mouseLeftHoldTime >= HEAVY_HOLD_THRESHOLD_SEC) {
-        this.heavyAttackBufferTimer = 0.14;
-        this.leftClickFiredHeavy = true;
-      }
-    }
+    const kMove = this.keyboard.getMovementAxes();
+    const tMove = this.touch.getMovementAxes();
+    const mDelta = this.mouse.consumeDeltas();
+    const tDelta = this.touch.consumeCameraDeltas();
 
-    let moveX = 0;
-    let moveZ = 0;
-    if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) moveX -= 1;
-    if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) moveX += 1;
-    if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) moveZ -= 1;
-    if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) moveZ += 1;
-
+    let moveX = kMove.x + tMove.x + pad.moveX;
+    let moveZ = kMove.z + tMove.z + pad.moveZ;
     const len = Math.hypot(moveX, moveZ);
     if (len > 1) {
       moveX /= len;
       moveZ /= len;
     }
 
-    const snap: InputSnapshot = {
+    return {
       moveX,
       moveZ,
-      walkHeld: this.heldKeys.has('AltLeft') || this.heldKeys.has('AltRight'),
-      sprintHeld: this.heldKeys.has('ControlLeft') || this.heldKeys.has('ControlRight'),
-      blockHeld: this.mouseRightHeld || this.heldKeys.has('KeyB'),
-      jumpBuffered: this.jumpBufferTimer > 0,
-      dodgeBuffered: this.dodgeBufferTimer > 0,
-      lightAttackBuffered: this.lightAttackBufferTimer > 0,
-      heavyAttackBuffered: this.heavyAttackBufferTimer > 0,
-      abilityBuffered: this.abilityBufferSlot,
-      mouseDeltaX: this.mouseDx,
-      mouseDeltaY: this.mouseDy,
-      wheelDelta: this.wheelDeltaAccum,
+      walkHeld: this.keyboard.isWalkHeld(),
+      sprintHeld: this.keyboard.isSprintHeld() || this.touch.isSprintHeld() || pad.sprintHeld,
+      blockHeld: this.mouse.isBlockHeld() || this.keyboard.isBlockHeld() || this.touch.isBlockHeld() || pad.blockHeld,
+      jumpBuffered: this.keyboard.isJumpBuffered() || this.touch.isJumpBuffered() || pad.jumpPressed,
+      dodgeBuffered: this.keyboard.isDodgeBuffered() || this.touch.isDodgeBuffered() || pad.dodgePressed,
+      lightAttackBuffered: this.mouse.isLightBuffered() || this.touch.isLightBuffered() || pad.lightPressed,
+      heavyAttackBuffered:
+        this.keyboard.isHeavyBuffered() ||
+        this.mouse.isHeavyBuffered() ||
+        this.touch.isHeavyBuffered() ||
+        pad.heavyPressed,
+      abilityBuffered:
+        this.keyboard.getAbilityBuffered() ?? this.touch.getAbilityBuffered() ?? pad.abilitySlot,
+      mouseDeltaX: mDelta.dx + tDelta.dx + pad.lookDx,
+      mouseDeltaY: mDelta.dy + tDelta.dy + pad.lookDy,
+      wheelDelta: mDelta.wheel,
       pointerLocked: this.pointerLocked,
     };
-
-    this.mouseDx = 0;
-    this.mouseDy = 0;
-    this.wheelDeltaAccum = 0;
-    return snap;
   }
 
   consumeJump(): void {
-    this.jumpBufferTimer = 0;
+    this.keyboard.consumeJump();
+    this.touch.consumeJump();
   }
 
   consumeDodge(): void {
-    this.dodgeBufferTimer = 0;
+    this.keyboard.consumeDodge();
+    this.touch.consumeDodge();
   }
 
   consumeAttack(): void {
-    this.lightAttackBufferTimer = 0;
-    this.heavyAttackBufferTimer = 0;
+    this.keyboard.consumeAttack();
+    this.mouse.consumeAttack();
+    this.touch.consumeAttack();
   }
 
   consumeAbility(): void {
-    this.abilityBufferTimer = 0;
-    this.abilityBufferSlot = null;
+    this.keyboard.consumeAbility();
+    this.touch.consumeAbility();
   }
 
   dispose(): void {

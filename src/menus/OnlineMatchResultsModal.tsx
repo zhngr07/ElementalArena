@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { Award, ShieldAlert } from 'lucide-react';
 import type { OnlineMatchResultPayload } from '../../shared/multiplayerProtocol';
+import type { PlayerReportRecord } from '../../shared/competitive';
 import { MULTIPLAYER_ARENAS } from '../../shared/ArenaConfigs';
 import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
 import { ElementGlyph } from '../UI/ElementGlyph';
@@ -10,6 +13,13 @@ interface OnlineMatchResultsModalProps {
   onVoteRematch: () => void;
   onReturnToOnline: () => void;
   onMainMenu: () => void;
+  onReportOpponent?: (args: {
+    reportedAccountId: string;
+    reportedDisplayName: string;
+    reason: PlayerReportRecord['reason'];
+    details: string;
+  }) => void;
+  onBlockOpponent?: (blockedAccountId: string) => void;
 }
 
 export function OnlineMatchResultsModal({
@@ -19,11 +29,22 @@ export function OnlineMatchResultsModal({
   onVoteRematch,
   onReturnToOnline,
   onMainMenu,
+  onReportOpponent,
+  onBlockOpponent,
 }: OnlineMatchResultsModalProps) {
+  const [safetyActionMsg, setSafetyActionMsg] = useState<string | null>(null);
   const isDraw = result.winnerId === null;
   const didWin = result.winnerId === localPlayerId;
   const myVoted = rematchVotes.includes(localPlayerId);
   const arenaName = MULTIPLAYER_ARENAS[result.arenaId]?.name ?? 'Elemental Arena';
+  const opponent = result.players.find((p) => p.playerId !== localPlayerId);
+  const myReward = result.rankedRewards?.[localPlayerId];
+  const queueLabel =
+    result.queueMode === 'ranked'
+      ? 'Ranked 1v1'
+      : result.queueMode === 'private'
+        ? 'Private Duel'
+        : 'Casual 1v1';
 
   const reasonLabel =
     result.reason === 'ko'
@@ -44,7 +65,7 @@ export function OnlineMatchResultsModal({
       >
         <div className="text-center border-b border-white/10 pb-3.5">
           <div className="text-[11px] font-display tracking-[0.2em] text-[#d99b43] uppercase mb-1">
-            Online 1v1 · {arenaName} · {result.durationSeconds}s
+            {queueLabel} · {arenaName} · {result.durationSeconds}s
           </div>
           <div
             className="font-display text-3xl font-extrabold tracking-[0.16em]"
@@ -53,6 +74,35 @@ export function OnlineMatchResultsModal({
             {isDraw ? 'DRAW' : didWin ? 'VICTORY' : 'DEFEAT'}
           </div>
           <p className="text-xs text-[#9aa4b4] mt-1">{reasonLabel}</p>
+
+          {myReward && (
+            <div
+              data-testid="ranked-rewards-banner"
+              className="mt-3 flex flex-wrap items-center justify-center gap-4 bg-[#090c12] border border-[#d99b43]/35 px-4 py-2 text-xs"
+            >
+              <div>
+                <span className="text-[#9aa4b4] mr-1.5">MMR:</span>
+                <span className="font-mono-num font-bold text-[#f3f0ea]">
+                  {myReward.mmrBefore} → {myReward.mmrAfter}
+                </span>
+                <span
+                  className={`font-mono-num font-bold ml-1.5 ${
+                    myReward.mmrDelta >= 0 ? 'text-[#4ade80]' : 'text-[#f87171]'
+                  }`}
+                >
+                  ({myReward.mmrDelta >= 0 ? `+${myReward.mmrDelta}` : myReward.mmrDelta})
+                </span>
+              </div>
+              <div className="text-[#d99b43] font-display font-bold">{myReward.tierLabel}</div>
+              <div className="text-[#7dd3fc] font-mono-num font-bold">+{myReward.xpEarned} XP</div>
+              {myReward.newlyUnlockedAchievements.length > 0 && (
+                <div className="flex items-center gap-1 text-[#fde68a] font-bold">
+                  <Award size={13} />
+                  <span>{myReward.newlyUnlockedAchievements.length} Achievement Unlocked</span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Side-by-side Combatant Breakdown */}
@@ -153,6 +203,45 @@ export function OnlineMatchResultsModal({
             Main Menu
           </button>
         </div>
+        {opponent?.accountId && (onReportOpponent || onBlockOpponent) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px]">
+            <span className="text-[#9aa4b4] flex items-center gap-1.5">
+              <ShieldAlert size={13} className="text-[#fca5a5]" />
+              {safetyActionMsg || `Match safety tools for ${opponent.displayName}`}
+            </span>
+            <div className="flex items-center gap-2">
+              {onReportOpponent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReportOpponent({
+                      reportedAccountId: opponent.accountId!,
+                      reportedDisplayName: opponent.displayName,
+                      reason: 'harassment',
+                      details: `Reported after match ${result.matchId}`,
+                    });
+                    setSafetyActionMsg(`Report submitted for ${opponent.displayName}.`);
+                  }}
+                  className="px-2.5 py-1 bg-[#2b1418] border border-red-400/35 text-[#fca5a5] hover:bg-[#3a1a20] cursor-pointer"
+                >
+                  Report
+                </button>
+              )}
+              {onBlockOpponent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onBlockOpponent(opponent.accountId!);
+                    setSafetyActionMsg(`${opponent.displayName} added to your block list.`);
+                  }}
+                  className="px-2.5 py-1 bg-[#161c28] border border-white/15 text-[#cbd5e1] hover:bg-[#1f2838] cursor-pointer"
+                >
+                  Block
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

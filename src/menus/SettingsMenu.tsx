@@ -3,8 +3,10 @@ import type {
   GameSettings,
   GraphicsQuality,
   ResolutionScale,
+  TouchControlMode,
 } from '../core/types';
 import { DEFAULT_SETTINGS } from '../core/Constants';
+import { detectPlatform } from '../platform/PlatformDetector';
 
 interface SettingsMenuProps {
   settings: GameSettings;
@@ -33,6 +35,8 @@ const RESOLUTION_OPTIONS: Array<{ value: ResolutionScale; label: string }> = [
 ];
 
 export function SettingsMenu({ settings, onChange, onBack }: SettingsMenuProps) {
+  const platform = detectPlatform();
+  const touch = settings.touchControls ?? DEFAULT_SETTINGS.touchControls!;
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4 md:p-6 bg-[#080b11]/88">
       <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-[#0d1119] border border-[#d99b43]/35 p-6 md:p-7 flex flex-col gap-5">
@@ -335,6 +339,121 @@ export function SettingsMenu({ settings, onChange, onBack }: SettingsMenuProps) 
               {settings.aiDebugMode ? 'ON' : 'OFF'}
             </span>
           </button>
+        </div>
+
+        {/* Cross-Platform Touch Controls & Device Optimization */}
+        <div className="space-y-3 pt-2 border-t border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="block text-xs font-semibold uppercase tracking-wider text-[#cbd5e1]">
+                Touch Controls ({platform.platform.toUpperCase()})
+              </span>
+              <span className="text-[11px] text-[#9aa4b4]">
+                Recommended preset: {platform.recommendedQuality.toUpperCase()} · {Math.round(platform.recommendedResolutionScale * 100)}% scale
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onChange({
+                  ...settings,
+                  graphicsQuality: platform.recommendedQuality,
+                  resolutionScale: platform.recommendedResolutionScale,
+                })
+              }
+              className="px-2.5 py-1 text-[11px] font-medium bg-[#161c28] hover:bg-[#1f2838] border border-white/15 text-[#7dd3fc] cursor-pointer"
+            >
+              Use Recommended
+            </button>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(['auto', 'always', 'off'] as TouchControlMode[]).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                data-testid={`touch-mode-${mode}`}
+                onClick={() =>
+                  onChange({
+                    ...settings,
+                    touchControls: { ...touch, mode },
+                  })
+                }
+                className={`py-1.5 text-xs font-medium border capitalize cursor-pointer ${
+                  touch.mode === mode
+                    ? 'bg-[#38bdf8] text-[#0b0d12] border-[#7dd3fc]'
+                    : 'bg-[#121722] text-[#cbd5e1] border-white/10 hover:border-white/30'
+                }`}
+              >
+                {mode === 'auto' ? 'Auto Detect' : mode === 'always' ? 'Always On' : 'Off'}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[#cbd5e1]">Button Size</span>
+                <span className="font-mono-num text-[#f7e1b5]">{Math.round(touch.buttonScale * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.75}
+                max={1.35}
+                step={0.05}
+                value={touch.buttonScale}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: { ...touch, buttonScale: Number(e.target.value) },
+                  })
+                }
+                className="ea-slider w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[#cbd5e1]">Button Opacity</span>
+                <span className="font-mono-num text-[#f7e1b5]">{Math.round(touch.buttonOpacity * 100)}%</span>
+              </div>
+              <input
+                type="range"
+                min={0.35}
+                max={1.0}
+                step={0.05}
+                value={touch.buttonOpacity}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: { ...touch, buttonOpacity: Number(e.target.value) },
+                  })
+                }
+                className="ea-slider w-full"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex justify-between text-[11px]">
+                <span className="text-[#cbd5e1]">Touch Look Sens</span>
+                <span className="font-mono-num text-[#f7e1b5]">{touch.cameraSensitivity.toFixed(2)}x</span>
+              </div>
+              <input
+                type="range"
+                min={0.5}
+                max={2.0}
+                step={0.1}
+                value={touch.cameraSensitivity}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    touchControls: { ...touch, cameraSensitivity: Number(e.target.value) },
+                  })
+                }
+                className="ea-slider w-full"
+              />
+            </div>
+          </div>
         </div>
 
         <div className="flex items-center justify-between pt-3 border-t border-white/10">

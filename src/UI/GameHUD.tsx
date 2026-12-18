@@ -7,10 +7,16 @@ import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
 import { TIER_METADATA } from '../store/ProgressionStore';
 import { AbilityIcon } from './AbilityIcon';
 import { ElementGlyph } from './ElementGlyph';
+import {
+  TRAINING_LESSONS,
+  getTrainingAbilityDetails,
+  type TrainingTabId,
+} from '../modes/TrainingGuides';
 
 interface GameHUDProps {
   hud: MatchHUDState;
   muted: boolean;
+  hideBottomDockForTouch?: boolean;
   onToggleMute: () => void;
   onPause: () => void;
   onRequestLock: () => void;
@@ -36,6 +42,7 @@ function formatTimer(seconds: number): string {
 export function GameHUD({
   hud,
   muted,
+  hideBottomDockForTouch = false,
   onToggleMute,
   onPause,
   onRequestLock,
@@ -46,6 +53,13 @@ export function GameHUD({
   const { player, opponent } = hud;
   const playerPalette = ELEMENT_DEFINITIONS[player.element];
   const oppPalette = ELEMENT_DEFINITIONS[opponent.element];
+  const [trainingPanelView, setTrainingPanelView] = useState<'controls' | 'tutorials' | 'abilities'>('controls');
+  const [activeLessonTab, setActiveLessonTab] = useState<TrainingTabId>('movement');
+  const [trainingPanelOpen, setTrainingPanelOpen] = useState(!hideBottomDockForTouch);
+
+  useEffect(() => {
+    setTrainingPanelOpen(!hideBottomDockForTouch);
+  }, [hideBottomDockForTouch]);
 
   // Trailing damage ghost bars for AAA fighting game feel
   const [playerTrail, setPlayerTrail] = useState(player.hp);
@@ -292,6 +306,11 @@ export function GameHUD({
               <span data-testid="online-hud-ping" className="text-[#f7e1b5]">
                 {hud.online.pingMs !== null ? `${hud.online.pingMs} ms` : '-- ms'}
               </span>
+              {typeof hud.online.jitterMs === 'number' && hud.online.pingMs !== null && (
+                <span className="text-[#94a3b8] text-[10px]">
+                  ±{hud.online.jitterMs}ms
+                </span>
+              )}
             </div>
           )}
 
@@ -327,7 +346,7 @@ export function GameHUD({
         {/* Opponent Cluster */}
         <div className="w-full max-w-[355px] bg-[#0a0d14]/90 border border-white/15 p-3">
           <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="font-mono-num text-xs font-bold text-[#f3f0ea]">
+            <span className="font-mono-num text-xs font-bold text-[#f3f0ea] whitespace-nowrap shrink-0">
               {opponent.hp} / {opponent.maxHp}
             </span>
             <div className="flex items-center gap-2 min-w-0">
@@ -490,16 +509,27 @@ export function GameHUD({
         </div>
       )}
 
-      {/* TRAINING MODE PRACTICE PANEL */}
+      {/* TRAINING MODE PRACTICE & TUTORIAL PANEL */}
       {hud.mode === 'training' && (
         <div
           data-testid="training-toolbar"
-          className="fixed right-5 md:right-8 top-36 w-64 bg-[#0a0d14]/92 border border-[#d99b43]/40 p-3 flex flex-col gap-2.5 pointer-events-auto"
+          className={`fixed right-4 md:right-8 top-32 md:top-36 bg-[#0a0d14]/92 border border-[#d99b43]/40 flex flex-col gap-2.5 pointer-events-auto ${
+            trainingPanelOpen ? 'w-72 max-h-[58vh] overflow-y-auto p-3' : 'w-auto px-2.5 py-1.5'
+          }`}
         >
-          <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
-            <span className="font-display text-[11px] font-bold tracking-widest text-[#d99b43] uppercase">
-              Training Controls
-            </span>
+          <div className={`flex items-center justify-between gap-2 ${trainingPanelOpen ? 'border-b border-white/10 pb-1.5' : ''}`}>
+            <button
+              type="button"
+              tabIndex={-1}
+              data-testid="training-toggle-btn"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setTrainingPanelOpen((v) => !v);
+              }}
+              className="font-display text-[11px] font-bold tracking-widest text-[#d99b43] uppercase cursor-pointer"
+            >
+              {trainingPanelOpen ? 'Training Ground ▾' : 'Training ▸'}
+            </button>
             <button
               type="button"
               tabIndex={-1}
@@ -515,43 +545,137 @@ export function GameHUD({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            {DUMMY_MODE_LABELS.map((dm) => {
-              const active = hud.trainingDummyMode === dm.id;
-              return (
-                <button
-                  key={dm.id}
-                  type="button"
-                  tabIndex={-1}
-                  data-testid={`dummy-mode-${dm.id}`}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onChangeDummyMode(dm.id);
-                  }}
-                  className={`py-1.5 px-2 text-[10px] font-semibold border cursor-pointer ${
-                    active
-                      ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                      : 'bg-[#090c12] text-[#cbd5e1] border-white/10 hover:border-white/30'
-                  }`}
-                >
-                  {dm.label}
-                </button>
-              );
-            })}
+          {trainingPanelOpen && (
+          <>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                { id: 'controls', label: 'Dummy' },
+                { id: 'tutorials', label: 'Tutorials' },
+                { id: 'abilities', label: 'Abilities' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                tabIndex={-1}
+                data-testid={`training-tab-${t.id}`}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setTrainingPanelView(t.id);
+                }}
+                className={`py-1 text-[10px] font-display font-bold border cursor-pointer ${
+                  trainingPanelView === t.id
+                    ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                    : 'bg-[#090c12] text-[#cbd5e1] border-white/10'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-white/10">
-            <div>
-              <div className="text-[10px] text-[#9aa4b4] uppercase">Live DPS</div>
-              <div className="font-mono-num font-bold text-[#f7e1b5]">{hud.trainingDps}</div>
-            </div>
-            <div>
-              <div className="text-[10px] text-[#9aa4b4] uppercase">Last Hit</div>
-              <div className="font-mono-num font-bold text-[#7dd3fc]">
-                {hud.trainingLastHitDamage}
+          {trainingPanelView === 'controls' && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                {DUMMY_MODE_LABELS.map((dm) => {
+                  const active = hud.trainingDummyMode === dm.id;
+                  return (
+                    <button
+                      key={dm.id}
+                      type="button"
+                      tabIndex={-1}
+                      data-testid={`dummy-mode-${dm.id}`}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        onChangeDummyMode(dm.id);
+                      }}
+                      className={`py-1.5 px-2 text-[10px] font-semibold border cursor-pointer ${
+                        active
+                          ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                          : 'bg-[#090c12] text-[#cbd5e1] border-white/10 hover:border-white/30'
+                      }`}
+                    >
+                      {dm.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-white/10">
+                <div>
+                  <div className="text-[10px] text-[#9aa4b4] uppercase">Live DPS</div>
+                  <div className="font-mono-num font-bold text-[#f7e1b5]">{hud.trainingDps}</div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#9aa4b4] uppercase">Last Hit</div>
+                  <div className="font-mono-num font-bold text-[#7dd3fc]">
+                    {hud.trainingLastHitDamage}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {trainingPanelView === 'tutorials' && (
+            <div className="space-y-2">
+              <div className="flex gap-1">
+                {TRAINING_LESSONS.filter((g) => g.id !== 'abilities').map((group) => (
+                  <button
+                    key={group.id}
+                    type="button"
+                    tabIndex={-1}
+                    onClick={() => setActiveLessonTab(group.id)}
+                    className={`flex-1 py-1 text-[10px] font-bold border cursor-pointer ${
+                      activeLessonTab === group.id
+                        ? 'bg-[#192233] border-[#38bdf8] text-[#7dd3fc]'
+                        : 'bg-[#090c12] border-white/10 text-[#9aa4b4]'
+                    }`}
+                  >
+                    {group.label}
+                  </button>
+                ))}
+              </div>
+              <div className="space-y-1.5">
+                {(
+                  TRAINING_LESSONS.find((g) => g.id === activeLessonTab)?.steps ??
+                  TRAINING_LESSONS[0].steps
+                ).map((step) => (
+                  <div key={step.id} className="bg-[#090c12] border border-white/10 p-2 text-[10px]">
+                    <div className="flex items-center justify-between gap-2 font-bold text-[#f3f0ea]">
+                      <span>{step.title}</span>
+                      <span className="font-mono-num text-[#f7e1b5] bg-[#161c28] px-1.5 py-0.5">
+                        {step.keyBadge}
+                      </span>
+                    </div>
+                    <p className="text-[#9aa4b4] mt-0.5 leading-snug">{step.description}</p>
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+          )}
+
+          {trainingPanelView === 'abilities' && (
+            <div className="space-y-1.5">
+              {getTrainingAbilityDetails(player.element).map((ab) => (
+                <div key={ab.slot} className="bg-[#090c12] border border-white/10 p-2 text-[10px] space-y-0.5">
+                  <div className="flex items-center justify-between font-bold text-[#f3f0ea]">
+                    <span>
+                      [{ab.slot}] {ab.name}
+                    </span>
+                    <span className="font-mono-num text-[#fde68a]">{ab.damage} DMG</span>
+                  </div>
+                  <p className="text-[#9aa4b4] leading-snug">{ab.description}</p>
+                  <div className="flex justify-between font-mono-num text-[#7dd3fc] pt-0.5">
+                    <span>{ab.energyCost} Energy</span>
+                    <span>{ab.cooldownSeconds}s CD</span>
+                    <span>{ab.range}m</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          </>
+          )}
         </div>
       )}
 
@@ -677,105 +801,106 @@ export function GameHUD({
         </div>
       )}
 
-      {/* BOTTOM ABILITY DOCK: 4 Elemental Abilities with Custom Icons + Core Combat Cues */}
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-2xl px-4">
-        {player.castingAbilityName && (
-          <div
-            data-testid="casting-progress-bar"
-            className="w-72 bg-[#0a0d14]/94 border px-3 py-1.5 mb-0.5"
-            style={{ borderColor: playerPalette.glowHex }}
-          >
-            <div className="flex items-center justify-between text-[11px] font-display font-bold tracking-wider text-[#f7e1b5] mb-1">
-              <span>CASTING {player.castingAbilityName.toUpperCase()}</span>
-              <span className="font-mono-num">{Math.round(player.castingProgress * 100)}%</span>
-            </div>
-            <div className="h-1.5 bg-[#161b26] overflow-hidden">
-              <div
-                className="h-full transition-[width] duration-75"
-                style={{
-                  width: `${Math.min(100, Math.round(player.castingProgress * 100))}%`,
-                  backgroundColor: playerPalette.glowHex,
-                }}
-              />
-            </div>
-          </div>
-        )}
-
-        {!hud.pointerLocked && (
-          <div className="pointer-events-auto mb-0.5">
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onRequestLock();
-              }}
-              className="px-3.5 py-1 bg-[#0a0d14]/92 border border-[#d99b43]/45 text-[11px] font-medium text-[#f7e1b5] hover:bg-[#171d29] cursor-pointer"
+      {/* BOTTOM ABILITY DOCK: Hidden when mobile Touch Controls overlay is active */}
+      {!hideBottomDockForTouch && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-2xl px-4">
+          {player.castingAbilityName && (
+            <div
+              data-testid="casting-progress-bar"
+              className="w-72 bg-[#0a0d14]/94 border px-3 py-1.5 mb-0.5"
+              style={{ borderColor: playerPalette.glowHex }}
             >
-              Click arena to lock camera mouse control · Tab to pause
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-4 gap-2.5 w-full">
-          {player.abilities.map((ab) => {
-            const onCooldown = ab.cooldownRemaining > 0.05;
-            const lowEnergy = player.energy < ab.energyCost;
-            const ready = !onCooldown && !lowEnergy;
-            const cdPct =
-              ab.cooldownTotal > 0
-                ? Math.min(100, (ab.cooldownRemaining / ab.cooldownTotal) * 100)
-                : 0;
-
-            return (
-              <div
-                key={ab.id}
-                className="relative bg-[#0a0d14]/92 border p-2.5 overflow-hidden"
-                style={{
-                  borderColor: ready ? playerPalette.primaryHex : 'rgba(255,255,255,0.14)',
-                  opacity: lowEnergy && !onCooldown ? 0.65 : 1,
-                }}
-              >
-                {/* Cooldown sweep curtain */}
-                {onCooldown && (
-                  <div
-                    className="absolute inset-x-0 bottom-0 bg-[#040609]/80 pointer-events-none"
-                    style={{ height: `${cdPct}%` }}
-                  />
-                )}
-
-                <div className="relative z-10 flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 bg-[#161c28] text-[#f7e1b5] border border-[#d99b43]/35">
-                      {ab.slot}
-                    </span>
-                    <AbilityIcon abilityId={ab.id} element={player.element} size={18} />
-                  </div>
-                  <span className="font-mono-num text-[11px] text-[#9aa4b4]">
-                    {ab.energyCost} EN
-                  </span>
-                </div>
-
-                <div className="relative z-10 text-xs font-semibold text-[#f3f0ea] truncate">
-                  {ab.name}
-                </div>
-
-                {onCooldown && (
-                  <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#06080d]/55">
-                    <span className="font-mono-num text-base font-bold text-[#f7e1b5] hud-text-shadow">
-                      {ab.cooldownRemaining.toFixed(1)}s
-                    </span>
-                  </div>
-                )}
+              <div className="flex items-center justify-between text-[11px] font-display font-bold tracking-wider text-[#f7e1b5] mb-1">
+                <span>CASTING {player.castingAbilityName.toUpperCase()}</span>
+                <span className="font-mono-num">{Math.round(player.castingProgress * 100)}%</span>
               </div>
-            );
-          })}
-        </div>
+              <div className="h-1.5 bg-[#161b26] overflow-hidden">
+                <div
+                  className="h-full transition-[width] duration-75"
+                  style={{
+                    width: `${Math.min(100, Math.round(player.castingProgress * 100))}%`,
+                    backgroundColor: playerPalette.glowHex,
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
-        <div className="bg-[#080b11]/86 border border-white/10 px-3.5 py-1 text-[11px] text-[#e2e8f0] tracking-wide text-center whitespace-nowrap">
-          LMB Light Combo · Hold LMB / V Heavy · RMB / B Block · Shift Dodge · Q/E/R/F Abilities
+          {!hud.pointerLocked && (
+            <div className="pointer-events-auto mb-0.5">
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onRequestLock();
+                }}
+                className="px-3.5 py-1 bg-[#0a0d14]/92 border border-[#d99b43]/45 text-[11px] font-medium text-[#f7e1b5] hover:bg-[#171d29] cursor-pointer"
+              >
+                Click arena to lock camera mouse control · Tab to pause
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-4 gap-2.5 w-full">
+            {player.abilities.map((ab) => {
+              const onCooldown = ab.cooldownRemaining > 0.05;
+              const lowEnergy = player.energy < ab.energyCost;
+              const ready = !onCooldown && !lowEnergy;
+              const cdPct =
+                ab.cooldownTotal > 0
+                  ? Math.min(100, (ab.cooldownRemaining / ab.cooldownTotal) * 100)
+                  : 0;
+
+              return (
+                <div
+                  key={ab.id}
+                  className="relative bg-[#0a0d14]/92 border p-2.5 overflow-hidden"
+                  style={{
+                    borderColor: ready ? playerPalette.primaryHex : 'rgba(255,255,255,0.14)',
+                    opacity: lowEnergy && !onCooldown ? 0.65 : 1,
+                  }}
+                >
+                  {onCooldown && (
+                    <div
+                      className="absolute inset-x-0 bottom-0 bg-[#040609]/80 pointer-events-none"
+                      style={{ height: `${cdPct}%` }}
+                    />
+                  )}
+
+                  <div className="relative z-10 flex items-center justify-between mb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 bg-[#161c28] text-[#f7e1b5] border border-[#d99b43]/35">
+                        {ab.slot}
+                      </span>
+                      <AbilityIcon abilityId={ab.id} element={player.element} size={18} />
+                    </div>
+                    <span className="font-mono-num text-[11px] text-[#9aa4b4]">
+                      {ab.energyCost} EN
+                    </span>
+                  </div>
+
+                  <div className="relative z-10 text-xs font-semibold text-[#f3f0ea] truncate">
+                    {ab.name}
+                  </div>
+
+                  {onCooldown && (
+                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#06080d]/55">
+                      <span className="font-mono-num text-base font-bold text-[#f7e1b5] hud-text-shadow">
+                        {ab.cooldownRemaining.toFixed(1)}s
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="bg-[#080b11]/86 border border-white/10 px-3.5 py-1 text-[11px] text-[#e2e8f0] tracking-wide text-center whitespace-nowrap">
+            LMB Light Combo · Hold LMB / V Heavy · RMB / B Block · Shift Dodge · Q/E/R/F Abilities
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

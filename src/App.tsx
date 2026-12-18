@@ -27,6 +27,8 @@ import { OnlineMenu } from './menus/OnlineMenu';
 import { OnlineMatchResultsModal } from './menus/OnlineMatchResultsModal';
 import { ControlGuideModal } from './UI/ControlGuideModal';
 import { GameHUD } from './UI/GameHUD';
+import { TouchControlsOverlay } from './UI/TouchControlsOverlay';
+import { detectPlatform, shouldShowTouchControls } from './platform/PlatformDetector';
 import { OnlineClient, type OnlineSessionState } from './multiplayer/OnlineClient';
 import {
   appendOnlineMatchHistory,
@@ -35,7 +37,7 @@ import {
   saveOnlineProfile,
 } from './multiplayer/OnlineStore';
 import type { LocalOnlineMatchHistoryEntry } from '../shared/multiplayerProtocol';
-import type { MultiplayerArenaId } from '../shared/ArenaConfigs';
+import { normalizeArenaId, type MultiplayerArenaId } from '../shared/ArenaConfigs';
 import {
   advanceSimulatedChallengeProgress,
   applyMatchProgression,
@@ -104,13 +106,20 @@ export default function App() {
   const [onlineState, setOnlineState] = useState<OnlineSessionState>(() =>
     onlineClientRef.current!.getState(),
   );
-  const [onlineDisplayName, setOnlineDisplayName] = useState<string>(
-    () => loadOnlineProfile().displayName,
-  );
+  const [onlineProfile, setOnlineProfile] = useState(() => loadOnlineProfile());
+  const onlineDisplayName = onlineProfile.displayName;
+  const onlineSchoolAffiliation = onlineProfile.schoolAffiliation;
+  const [platformInfo, setPlatformInfo] = useState(() => detectPlatform());
   const [onlineHistory, setOnlineHistory] = useState<LocalOnlineMatchHistoryEntry[]>(
     loadOnlineMatchHistory,
   );
   const onlineResultTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setPlatformInfo(detectPlatform());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const screenRef = useRef(screen);
   screenRef.current = screen;
@@ -353,30 +362,50 @@ export default function App() {
   }, []);
 
   const connectOnlineClient = useCallback(
-    (nameOverride?: string, elementOverride?: ElementId) => {
+    (nameOverride?: string, elementOverride?: ElementId, schoolOverride?: string) => {
       const client = onlineClientRef.current;
       if (!client) return;
       client.connect({
+        accountId: onlineProfile.accountId,
         displayName: nameOverride ?? onlineDisplayName,
         element: elementOverride ?? selectedElement,
         level: getBattlePassLevel(economyRef.current.battlePassXp),
         characterSkinId: economyRef.current.equipped.characterSkinId,
         auraId: economyRef.current.equipped.auraId,
         abilitySkinId: economyRef.current.equipped.abilitySkinId,
+        schoolAffiliation: (schoolOverride ?? onlineSchoolAffiliation) || null,
+        platform: platformInfo.platform === 'mobile_web' ? 'android' : platformInfo.platform,
       });
     },
-    [onlineDisplayName, selectedElement],
+    [onlineProfile.accountId, onlineDisplayName, onlineSchoolAffiliation, selectedElement, platformInfo.platform],
   );
 
-  const handleSaveOnlineDisplayName = useCallback((rawName: string) => {
-    const trimmed = rawName.trim().slice(0, 18);
-    if (trimmed.length >= 2) {
-      setOnlineDisplayName(trimmed);
-      saveOnlineProfile({ displayName: trimmed });
-    }
-    // Always forward to server so server-side validation returns clear error if invalid
-    onlineClientRef.current?.updateProfile({ displayName: rawName });
-  }, []);
+  const handleSaveOnlineDisplayName = useCallback(
+    (rawName: string) => {
+      const trimmed = rawName.trim().slice(0, 18);
+      if (trimmed.length >= 2) {
+        const next = { ...onlineProfile, displayName: trimmed };
+        setOnlineProfile(next);
+        saveOnlineProfile(next);
+      }
+      // Always forward to server so server-side validation returns clear error if invalid
+      onlineClientRef.current?.updateProfile({ displayName: rawName });
+    },
+    [onlineProfile],
+  );
+
+  const handleSaveSchoolAffiliation = useCallback(
+    (rawSchool: string) => {
+      const trimmed = rawSchool.trim().slice(0, 24);
+      const next = { ...onlineProfile, schoolAffiliation: trimmed };
+      setOnlineProfile(next);
+      saveOnlineProfile(next);
+      onlineClientRef.current?.updateProfile({ schoolAffiliation: trimmed || null });
+    },
+    [onlineProfile],
+  );
+
+  const showTouchHud = shouldShowTouchControls(settings.touchControls?.mode, platformInfo);
 
   const handleSelectElement = useCallback((el: ElementId) => {
     engineRef.current?.audio.playMenuClick();
@@ -584,6 +613,7 @@ export default function App() {
         <OnlineMenu
           onlineState={onlineState}
           displayName={onlineDisplayName}
+          schoolAffiliation={onlineSchoolAffiliation}
           selectedElement={selectedElement}
           playerLevel={getBattlePassLevel(economy.battlePassXp)}
           matchHistory={onlineHistory}
@@ -595,10 +625,14 @@ export default function App() {
             engineRef.current?.audio.playMenuClick();
             handleSaveOnlineDisplayName(name);
           }}
-          onSelectElement={handleSelectElement}
-          onJoinQueue={() => {
+          onSaveSchoolAffiliation={(school) => {
             engineRef.current?.audio.playMenuClick();
-            onlineClientRef.current?.joinQueue();
+            handleSaveSchoolAffiliation(school);
+          }}
+          onSelectElement={handleSelectElement}
+          onJoinQueue={(queueMode, arenaId) => {
+            engineRef.current?.audio.playMenuClick();
+            onlineClientRef.current?.joinQueue(queueMode, arenaId);
           }}
           onLeaveQueue={() => {
             engineRef.current?.audio.playMenuClick();
@@ -628,6 +662,33 @@ export default function App() {
             engineRef.current?.audio.playMenuClick();
             onlineClientRef.current?.leavePrivateRoom();
           }}
+          onRequestLeaderboard={(schoolTag) => {
+            onlineClientRef.current?.requestLeaderboard(schoolTag);
+          }}
+          onRequestCommunityState={() => {
+            onlineClientRef.current?.requestCommunityState();
+          }}
+          onCreateAnnouncement={(args) => {
+            onlineClientRef.current?.createAnnouncement(args);
+          }}
+          onCreateTournament={(args) => {
+            onlineClientRef.current?.createTournament(args);
+          }}
+          onJoinTournament={(tournamentId) => {
+            onlineClientRef.current?.joinTournament(tournamentId);
+          }}
+          onStartTournament={(tournamentId) => {
+            onlineClientRef.current?.startTournament(tournamentId);
+          }}
+          onAddFriend={(accountId) => {
+            onlineClientRef.current?.addFriend(accountId);
+          }}
+          onBlockPlayer={(accountId) => {
+            onlineClientRef.current?.blockPlayer(accountId);
+          }}
+          onReportPlayer={(args) => {
+            onlineClientRef.current?.reportPlayer(args);
+          }}
           onBackToMainMenu={() => {
             engineRef.current?.audio.playMenuClick();
             onlineClientRef.current?.leaveQueue();
@@ -644,6 +705,12 @@ export default function App() {
           personality={selectedPersonality}
           difficulty={selectedDifficulty}
           progression={progression}
+          selectedArenaId={normalizeArenaId(settings.selectedArenaId)}
+          onChangeArena={(arenaId) => {
+            engineRef.current?.audio.playMenuClick();
+            handleSettingsChange({ ...settings, selectedArenaId: arenaId });
+            engineRef.current?.setArena(arenaId);
+          }}
           onChangeMode={setPendingMode}
           onChangePersonality={setSelectedPersonality}
           onChangeDifficulty={setSelectedDifficulty}
@@ -673,6 +740,7 @@ export default function App() {
         <GameHUD
           hud={hudState}
           muted={muted}
+          hideBottomDockForTouch={showTouchHud}
           onToggleMute={handleToggleMute}
           onPause={() => {
             engineRef.current?.setPaused(true);
@@ -682,6 +750,16 @@ export default function App() {
           onSkipIntro={() => engineRef.current?.skipIntro()}
           onChangeDummyMode={(dm) => engineRef.current?.setTrainingDummyMode(dm)}
           onResetTraining={() => engineRef.current?.resetTrainingArena()}
+        />
+      )}
+
+      {screen === 'playing' && hudState && showTouchHud && engineRef.current && (
+        <TouchControlsOverlay
+          touch={engineRef.current.input.touch}
+          element={hudState.player.element}
+          abilities={hudState.player.abilities}
+          settings={settings.touchControls ?? DEFAULT_SETTINGS.touchControls!}
+          disabled={Boolean(hudState.introActive)}
         />
       )}
 
@@ -754,6 +832,12 @@ export default function App() {
             engineRef.current?.returnToTitle();
             setPendingMode('duel');
             setScreen('title');
+          }}
+          onReportOpponent={(args) => {
+            onlineClientRef.current?.reportPlayer(args);
+          }}
+          onBlockOpponent={(accountId) => {
+            onlineClientRef.current?.blockPlayer(accountId);
           }}
         />
       )}

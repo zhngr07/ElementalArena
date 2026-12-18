@@ -1,6 +1,9 @@
 import crypto from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
+import type { Express } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
+import { MULTIPLAYER_ARENA_ORDER, type MultiplayerArenaId } from '../shared/ArenaConfigs.ts';
+import { getRankForMmr, type QueueMode } from '../shared/competitive.ts';
 import type {
   ClientMessage,
   OnlineMatchConfig,
@@ -8,24 +11,32 @@ import type {
   PrivateRoomState,
   ServerMessage,
 } from '../shared/multiplayerProtocol.ts';
+import { CompetitiveDataStore } from './DataStore.ts';
 import { MultiplayerMatch } from './MultiplayerMatch.ts';
 import {
   clampFinite,
   sanitizeDisplayName,
+  validateAccountId,
   validateArenaId,
   validateCosmeticId,
   validateDisplayName,
   validateElement,
+  validatePlatform,
+  validateQueueMode,
+  validateSchoolAffiliation,
 } from './NameValidator.ts';
 
 interface ConnectedClientSession {
   socket: WebSocket;
   playerId: string;
+  accountId: string;
   reconnectToken: string;
   identity: OnlinePlayerIdentity;
   roomCode: string | null;
   matchId: string | null;
   inQueue: boolean;
+  queueMode: QueueMode;
+  preferredArenaId: MultiplayerArenaId | null;
   queuedAtMs: number;
   msgWindowStartMs: number;
   msgCountInWindow: number;
@@ -51,8 +62,9 @@ const MAX_MESSAGES_PER_SEC = 90;
 
 export class MultiplayerServer {
   private wss: WebSocketServer;
+  readonly dataStore: CompetitiveDataStore;
   private clientsByPlayerId = new Map<string, ConnectedClientSession>();
-  private queue: string[] = [];
+  private queues: Record<QueueMode, string[]> = { casual: [], ranked: [] };
   private rooms = new Map<string, ServerPrivateRoom>();
   private matches = new Map<string, MultiplayerMatch>();
   private reconnectTokenToMatchId = new Map<string, { matchId: string; playerId: string }>();
@@ -61,8 +73,12 @@ export class MultiplayerServer {
   private httpServer: HttpServer;
   private upgradeHandler: (req: import('node:http').IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => void;
 
-  constructor(httpServer: HttpServer) {
+  constructor(httpServer: HttpServer, options?: { persistStore?: boolean; storePath?: string }) {
     this.httpServer = httpServer;
+    this.dataStore = new CompetitiveDataStore({
+      persistEnabled: options?.persistStore ?? true,
+      filePath: options?.storePath,
+    });
     this.wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
     this.wss.on('connection', (ws) => this.handleConnection(ws));
 
@@ -79,6 +95,39 @@ export class MultiplayerServer {
       this.cleanupExpiredRooms();
       this.broadcastQueueStatus();
     }, 1000);
+    this.maintenanceTimer.unref?.();
+  }
+
+  attachRestRoutes(app: Express): void {
+    app.get('/api/leaderboard', (req, res) => {
+      const schoolTag = typeof req.query.school === 'string' ? req.query.school.trim().slice(0, 32) : null;
+      const global = this.dataStore.getLeaderboard({ limit: 50 });
+      const school = schoolTag ? this.dataStore.getLeaderboard({ schoolTag, limit: 50 }) : [];
+      res.json({ global, school, schoolTag });
+    });
+
+    app.get('/api/announcements', (_req, res) => {
+      res.json({ announcements: this.dataStore.getAnnouncements() });
+    });
+
+    app.get('/api/tournaments', (_req, res) => {
+      res.json({ tournaments: this.dataStore.getTournaments() });
+    });
+
+    app.get('/api/profile/:accountId', (req, res) => {
+      const accId = validateAccountId(req.params.accountId);
+      if (!accId) {
+        res.status(400).json({ error: 'Invalid account identifier.' });
+        return;
+      }
+      const profile = this.dataStore.getProfile(accId);
+      if (!profile) {
+        res.status(404).json({ error: 'Profile not found.' });
+        return;
+      }
+      const history = this.dataStore.getMatchHistoryForAccount(accId, 20);
+      res.json({ profile, history });
+    });
   }
 
   getStats() {
@@ -86,9 +135,14 @@ export class MultiplayerServer {
       status: 'ok',
       uptimeSeconds: Math.round((Date.now() - this.startedAtMs) / 1000),
       connectedPlayers: this.clientsByPlayerId.size,
-      queueLength: this.queue.length,
+      queueLength: this.queues.casual.length + this.queues.ranked.length,
+      rankedQueueLength: this.queues.ranked.length,
+      casualQueueLength: this.queues.casual.length,
       activeRooms: this.rooms.size,
       activeMatches: this.matches.size,
+      tournamentsCount: this.dataStore.getTournaments().length,
+      announcementsCount: this.dataStore.getAnnouncements().length,
+      reportsCount: this.dataStore.getReportCount(),
     };
   }
 
@@ -99,9 +153,11 @@ export class MultiplayerServer {
     const session: ConnectedClientSession = {
       socket: ws,
       playerId,
+      accountId: `acc_${playerId.slice(4)}`,
       reconnectToken,
       identity: {
         playerId,
+        accountId: `acc_${playerId.slice(4)}`,
         displayName: `Duelist_${playerId.slice(-4).toUpperCase()}`,
         element: 'fire',
         characterSkinId: null,
@@ -109,10 +165,16 @@ export class MultiplayerServer {
         abilitySkinId: null,
         level: 1,
         connected: true,
+        schoolAffiliation: null,
+        platform: 'desktop',
+        mmr: 1000,
+        rankTierLabel: 'Silver',
       },
       roomCode: null,
       matchId: null,
       inQueue: false,
+      queueMode: 'casual',
+      preferredArenaId: null,
       queuedAtMs: 0,
       msgWindowStartMs: Date.now(),
       msgCountInWindow: 0,
@@ -237,22 +299,37 @@ export class MultiplayerServer {
         }
 
         const nameCheck = validateDisplayName(msg.displayName);
-        if (!nameCheck.ok) {
-          session.identity.displayName = sanitizeDisplayName(msg.displayName, session.identity.displayName);
-        } else {
-          session.identity.displayName = nameCheck.name;
-        }
+        session.identity.displayName = nameCheck.ok
+          ? nameCheck.name
+          : sanitizeDisplayName(msg.displayName, session.identity.displayName);
         session.identity.element = validateElement(msg.element, 'fire');
         session.identity.level = Math.floor(clampFinite(msg.level, 1, 50, 1));
         session.identity.characterSkinId = validateCosmeticId(msg.characterSkinId);
         session.identity.auraId = validateCosmeticId(msg.auraId);
         session.identity.abilitySkinId = validateCosmeticId(msg.abilitySkinId);
+        session.identity.platform = validatePlatform(msg.platform);
+        session.identity.schoolAffiliation = validateSchoolAffiliation(msg.schoolAffiliation);
+
+        const requestedAccountId = validateAccountId(msg.accountId);
+        const profile = this.dataStore.ensureProfile({
+          accountId: requestedAccountId ?? session.accountId,
+          displayName: session.identity.displayName,
+          preferredElement: session.identity.element,
+          platform: session.identity.platform,
+          schoolAffiliation: session.identity.schoolAffiliation,
+        });
+        session.accountId = profile.accountId;
+        session.identity.accountId = profile.accountId;
+        session.identity.mmr = profile.mmr;
+        session.identity.rankTierLabel = getRankForMmr(profile.mmr).label;
 
         this.send(session.socket, {
           type: 'welcome',
           playerId: session.playerId,
+          accountId: session.accountId,
           reconnectToken: session.reconnectToken,
           identity: session.identity,
+          profile,
           serverTimeMs: Date.now(),
         });
         return;
@@ -286,10 +363,27 @@ export class MultiplayerServer {
         if (msg.abilitySkinId !== undefined) {
           session.identity.abilitySkinId = validateCosmeticId(msg.abilitySkinId);
         }
+        if (msg.schoolAffiliation !== undefined) {
+          session.identity.schoolAffiliation = validateSchoolAffiliation(msg.schoolAffiliation);
+        }
+        if (msg.platform !== undefined) {
+          session.identity.platform = validatePlatform(msg.platform);
+        }
+
+        const profile = this.dataStore.ensureProfile({
+          accountId: session.accountId,
+          displayName: session.identity.displayName,
+          preferredElement: session.identity.element,
+          platform: session.identity.platform,
+          schoolAffiliation: session.identity.schoolAffiliation,
+        });
+        session.identity.mmr = profile.mmr;
+        session.identity.rankTierLabel = getRankForMmr(profile.mmr).label;
 
         this.send(session.socket, {
           type: 'profile_updated',
           identity: session.identity,
+          profile,
         });
         if (session.roomCode) {
           this.broadcastRoomState(session.roomCode);
@@ -327,28 +421,34 @@ export class MultiplayerServer {
           session.matchId = null;
         }
 
+        const qMode = validateQueueMode(msg.queueMode);
         session.inQueue = true;
+        session.queueMode = qMode;
+        session.preferredArenaId = msg.arenaId ? validateArenaId(msg.arenaId, 'elemental_temple') : null;
         session.queuedAtMs = Date.now();
-        this.queue.push(session.playerId);
+        this.queues[qMode].push(session.playerId);
 
         this.send(session.socket, {
           type: 'queue_status',
           status: 'queued',
+          queueMode: qMode,
           waitSeconds: 0,
-          queueSize: this.queue.length,
+          queueSize: this.queues[qMode].length,
         });
 
-        this.tryPairMatchmaking();
+        this.tryPairMatchmaking(qMode);
         return;
       }
 
       case 'queue_leave': {
+        const mode = session.queueMode;
         this.removeFromQueue(session.playerId);
         this.send(session.socket, {
           type: 'queue_status',
           status: 'idle',
+          queueMode: mode,
           waitSeconds: 0,
-          queueSize: this.queue.length,
+          queueSize: this.queues[mode].length,
         });
         return;
       }
@@ -376,8 +476,9 @@ export class MultiplayerServer {
         const roomCode = this.generateUniqueRoomCode();
         const now = Date.now();
         const config: OnlineMatchConfig = {
-          arenaId: validateArenaId(msg.config?.arenaId, 'sanctum_stone'),
+          arenaId: validateArenaId(msg.config?.arenaId, 'elemental_temple'),
           durationSeconds: Math.round(clampFinite(msg.config?.durationSeconds, 60, 300, 180)),
+          queueMode: 'private',
         };
         const room: ServerPrivateRoom = {
           roomCode,
@@ -604,6 +705,158 @@ export class MultiplayerServer {
         match.handleRematchVote(session.playerId);
         return;
       }
+
+      case 'request_leaderboard': {
+        const schoolTag = validateSchoolAffiliation(msg.schoolTag ?? session.identity.schoolAffiliation);
+        this.send(session.socket, {
+          type: 'leaderboard_data',
+          global: this.dataStore.getLeaderboard({ limit: 50 }),
+          school: schoolTag ? this.dataStore.getLeaderboard({ schoolTag, limit: 50 }) : [],
+          schoolTag,
+        });
+        return;
+      }
+
+      case 'request_community_state': {
+        this.send(session.socket, {
+          type: 'community_state',
+          announcements: this.dataStore.getAnnouncements(),
+          tournaments: this.dataStore.getTournaments(),
+        });
+        return;
+      }
+
+      case 'report_player': {
+        const targetId = validateAccountId(msg.reportedAccountId) ?? 'unknown';
+        const allowedReasons = new Set(['harassment', 'cheating', 'name', 'griefing', 'other']);
+        const reason = allowedReasons.has(msg.reason) ? msg.reason : 'other';
+        this.dataStore.createReport({
+          reporterAccountId: session.accountId,
+          reportedAccountId: targetId,
+          reportedDisplayName: sanitizeDisplayName(msg.reportedDisplayName, 'Player'),
+          reason,
+          details: typeof msg.details === 'string' ? msg.details : '',
+        });
+        this.send(session.socket, {
+          type: 'action_notice',
+          message: 'Report submitted for moderation review.',
+        });
+        return;
+      }
+
+      case 'block_player': {
+        const targetId = validateAccountId(msg.blockedAccountId);
+        if (targetId && this.dataStore.blockPlayer(session.accountId, targetId)) {
+          this.send(session.socket, {
+            type: 'action_notice',
+            message: 'Player added to your block list.',
+          });
+          const updated = this.dataStore.getProfile(session.accountId);
+          if (updated) {
+            this.send(session.socket, { type: 'profile_updated', identity: session.identity, profile: updated });
+          }
+        }
+        return;
+      }
+
+      case 'add_friend': {
+        const targetId = validateAccountId(msg.friendAccountId);
+        if (targetId && this.dataStore.addFriend(session.accountId, targetId)) {
+          this.send(session.socket, {
+            type: 'action_notice',
+            message: 'Player added to your friends list.',
+          });
+          const updated = this.dataStore.getProfile(session.accountId);
+          if (updated) {
+            this.send(session.socket, { type: 'profile_updated', identity: session.identity, profile: updated });
+          }
+        } else {
+          this.send(session.socket, {
+            type: 'error',
+            code: 'FRIEND_NOT_FOUND',
+            message: 'Account ID not found on this server.',
+          });
+        }
+        return;
+      }
+
+      case 'create_tournament': {
+        const cleanName = typeof msg.name === 'string' ? msg.name.replace(/[<>]/g, '').trim().slice(0, 48) : '';
+        if (cleanName.length < 3) {
+          this.send(session.socket, {
+            type: 'error',
+            code: 'INVALID_TOURNAMENT_NAME',
+            message: 'Tournament name must be at least 3 characters.',
+          });
+          return;
+        }
+        const schoolTag = validateSchoolAffiliation(msg.schoolTag) ?? 'OQU School';
+        const maxParticipants: 4 | 8 = msg.maxParticipants === 8 ? 8 : 4;
+        this.dataStore.createTournament({
+          name: cleanName,
+          schoolTag,
+          arenaId: validateArenaId(msg.arenaId, 'elemental_temple'),
+          maxParticipants,
+          creatorAccountId: session.accountId,
+          creatorDisplayName: session.identity.displayName,
+          creatorElement: session.identity.element,
+        });
+        this.broadcastCommunityState();
+        this.send(session.socket, {
+          type: 'action_notice',
+          message: `Tournament "${cleanName}" created.`,
+        });
+        return;
+      }
+
+      case 'join_tournament': {
+        const res = this.dataStore.joinTournament({
+          tournamentId: String(msg.tournamentId || ''),
+          accountId: session.accountId,
+          displayName: session.identity.displayName,
+          element: session.identity.element,
+        });
+        if (!res.ok) {
+          this.send(session.socket, { type: 'error', code: 'TOURNAMENT_ERROR', message: res.error || 'Could not join.' });
+          return;
+        }
+        this.broadcastCommunityState();
+        return;
+      }
+
+      case 'start_tournament': {
+        const res = this.dataStore.startTournament(String(msg.tournamentId || ''));
+        if (!res.ok) {
+          this.send(session.socket, { type: 'error', code: 'TOURNAMENT_ERROR', message: res.error || 'Could not start.' });
+          return;
+        }
+        this.broadcastCommunityState();
+        return;
+      }
+
+      case 'create_announcement': {
+        const title = typeof msg.title === 'string' ? msg.title.replace(/[<>]/g, '').trim() : '';
+        const body = typeof msg.body === 'string' ? msg.body.replace(/[<>]/g, '').trim() : '';
+        if (title.length < 3 || body.length < 5) {
+          this.send(session.socket, {
+            type: 'error',
+            code: 'INVALID_ANNOUNCEMENT',
+            message: 'Provide both a title and announcement details.',
+          });
+          return;
+        }
+        const allowedCats = new Set(['update', 'tournament', 'community', 'maintenance']);
+        const category = allowedCats.has(msg.category) ? msg.category : 'community';
+        this.dataStore.createAnnouncement({
+          title,
+          body,
+          category,
+          schoolTag: validateSchoolAffiliation(msg.schoolTag) ?? 'OQU School',
+          authorLabel: session.identity.displayName,
+        });
+        this.broadcastCommunityState();
+        return;
+      }
     }
   }
 
@@ -632,22 +885,37 @@ export class MultiplayerServer {
   private removeFromQueue(playerId: string): void {
     const s = this.clientsByPlayerId.get(playerId);
     if (s) s.inQueue = false;
-    this.queue = this.queue.filter((id) => id !== playerId);
+    this.queues.casual = this.queues.casual.filter((id) => id !== playerId);
+    this.queues.ranked = this.queues.ranked.filter((id) => id !== playerId);
   }
 
-  private tryPairMatchmaking(): void {
-    while (this.queue.length >= 2) {
-      const id0 = this.queue.shift()!;
-      const id1 = this.queue.shift()!;
+  private tryPairMatchmaking(qMode: QueueMode): void {
+    const queue = this.queues[qMode];
+    while (queue.length >= 2) {
+      const id0 = queue.shift()!;
+      const id1 = queue.shift()!;
       const p0 = this.clientsByPlayerId.get(id0);
       const p1 = this.clientsByPlayerId.get(id1);
 
       if (!p0 || p0.socket.readyState !== WebSocket.OPEN) {
-        if (p1) this.queue.unshift(id1);
+        if (p1) queue.unshift(id1);
         continue;
       }
       if (!p1 || p1.socket.readyState !== WebSocket.OPEN) {
-        this.queue.unshift(id0);
+        queue.unshift(id0);
+        continue;
+      }
+
+      // Respect block lists: avoid pairing blocked players when possible
+      const p0Profile = this.dataStore.getProfile(p0.accountId);
+      const p1Profile = this.dataStore.getProfile(p1.accountId);
+      if (
+        p0Profile?.blockedAccountIds.includes(p1.accountId) ||
+        p1Profile?.blockedAccountIds.includes(p0.accountId)
+      ) {
+        queue.push(id1);
+        queue.unshift(id0);
+        if (queue.length <= 2) return;
         continue;
       }
 
@@ -659,13 +927,24 @@ export class MultiplayerServer {
         this.send(p.socket, {
           type: 'queue_status',
           status: 'match_found',
+          queueMode: qMode,
           waitSeconds: Math.round((Date.now() - p.queuedAtMs) / 1000),
-          queueSize: this.queue.length,
+          queueSize: queue.length,
           matchId,
         });
       }
 
-      this.spawnMatch(p0, p1, { arenaId: 'sanctum_stone', durationSeconds: 180 }, matchId);
+      const chosenArena =
+        p0.preferredArenaId ||
+        p1.preferredArenaId ||
+        MULTIPLAYER_ARENA_ORDER[crypto.randomInt(0, MULTIPLAYER_ARENA_ORDER.length)];
+
+      this.spawnMatch(
+        p0,
+        p1,
+        { arenaId: chosenArena, durationSeconds: 180, queueMode: qMode },
+        matchId,
+      );
     }
   }
 
@@ -688,8 +967,71 @@ export class MultiplayerServer {
       { identity: p1.identity, reconnectToken: p1.reconnectToken },
       {
         sendToPlayer: this.sendToPlayer,
+        onRecordMatchResult: (result) => {
+          const rec = this.dataStore.recordMatchResult({
+            matchId: result.matchId,
+            queueMode: result.queueMode ?? 'casual',
+            arenaId: result.arenaId,
+            durationSeconds: result.durationSeconds,
+            reason: result.reason,
+            winnerAccountId:
+              result.winnerId === p0.playerId
+                ? p0.accountId
+                : result.winnerId === p1.playerId
+                  ? p1.accountId
+                  : null,
+            loserAccountId:
+              result.loserId === p0.playerId
+                ? p0.accountId
+                : result.loserId === p1.playerId
+                  ? p1.accountId
+                  : null,
+            players: [
+              {
+                accountId: p0.accountId,
+                displayName: result.players[0].displayName,
+                element: result.players[0].element,
+                damageDealt: result.players[0].damageDealt,
+                damageTaken: result.players[0].damageTaken,
+                hitsLanded: result.players[0].hitsLanded,
+                abilitiesCast: result.players[0].abilitiesCast,
+                perfectBlocks: result.players[0].perfectBlocks,
+                perfectDodges: result.players[0].perfectDodges,
+                maxCombo: result.players[0].maxCombo,
+              },
+              {
+                accountId: p1.accountId,
+                displayName: result.players[1].displayName,
+                element: result.players[1].element,
+                damageDealt: result.players[1].damageDealt,
+                damageTaken: result.players[1].damageTaken,
+                hitsLanded: result.players[1].hitsLanded,
+                abilitiesCast: result.players[1].abilitiesCast,
+                perfectBlocks: result.players[1].perfectBlocks,
+                perfectDodges: result.players[1].perfectDodges,
+                maxCombo: result.players[1].maxCombo,
+              },
+            ],
+          });
+
+          // Sync updated MMR back to connected sessions
+          for (const s of [p0, p1]) {
+            const prof = this.dataStore.getProfile(s.accountId);
+            if (prof) {
+              s.identity.mmr = prof.mmr;
+              s.identity.rankTierLabel = getRankForMmr(prof.mmr).label;
+              if (s.socket.readyState === WebSocket.OPEN) {
+                this.send(s.socket, {
+                  type: 'profile_updated',
+                  identity: s.identity,
+                  profile: prof,
+                });
+              }
+            }
+          }
+          return rec.recorded ? rec.rewards : undefined;
+        },
         onMatchFinished: (finishedId) => {
-          // Allow post-match rematch voting for 2 minutes before garbage collecting finished match
           const gcTimer = setTimeout(() => {
             const m = this.matches.get(finishedId);
             if (m && m.isFinished()) {
@@ -706,6 +1048,17 @@ export class MultiplayerServer {
 
     this.matches.set(matchId, match);
     match.start();
+  }
+
+  private broadcastCommunityState(): void {
+    const payload: ServerMessage = {
+      type: 'community_state',
+      announcements: this.dataStore.getAnnouncements(),
+      tournaments: this.dataStore.getTournaments(),
+    };
+    for (const session of this.clientsByPlayerId.values()) {
+      this.send(session.socket, payload);
+    }
   }
 
   private leaveRoom(session: ConnectedClientSession): void {
@@ -784,15 +1137,19 @@ export class MultiplayerServer {
 
   private broadcastQueueStatus(): void {
     const now = Date.now();
-    for (const playerId of this.queue) {
-      const c = this.clientsByPlayerId.get(playerId);
-      if (!c || c.socket.readyState !== WebSocket.OPEN) continue;
-      this.send(c.socket, {
-        type: 'queue_status',
-        status: 'queued',
-        waitSeconds: Math.max(0, Math.round((now - c.queuedAtMs) / 1000)),
-        queueSize: this.queue.length,
-      });
+    for (const qMode of ['casual', 'ranked'] as QueueMode[]) {
+      const queue = this.queues[qMode];
+      for (const playerId of queue) {
+        const c = this.clientsByPlayerId.get(playerId);
+        if (!c || c.socket.readyState !== WebSocket.OPEN) continue;
+        this.send(c.socket, {
+          type: 'queue_status',
+          status: 'queued',
+          queueMode: qMode,
+          waitSeconds: Math.max(0, Math.round((now - c.queuedAtMs) / 1000)),
+          queueSize: queue.length,
+        });
+      }
     }
   }
 
