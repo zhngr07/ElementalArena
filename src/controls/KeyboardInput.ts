@@ -1,33 +1,108 @@
-import type { AbilitySlot } from '../core/types.ts';
+import { DEFAULT_KEYBINDINGS } from '../core/Constants.ts';
+import type { AbilitySlot, KeyActionId, KeyBindings } from '../core/types.ts';
+
+export function resolveKeyBindings(custom?: Partial<KeyBindings>): KeyBindings {
+  return {
+    ...DEFAULT_KEYBINDINGS,
+    ...(custom ?? {}),
+  };
+}
+
+export interface KeybindingConflict {
+  code: string;
+  actions: KeyActionId[];
+}
+
+export function findKeybindingConflicts(bindings: KeyBindings): KeybindingConflict[] {
+  const byCode = new Map<string, KeyActionId[]>();
+  for (const action of Object.keys(bindings) as KeyActionId[]) {
+    const code = bindings[action];
+    if (!code) continue;
+    const list = byCode.get(code) ?? [];
+    list.push(action);
+    byCode.set(code, list);
+  }
+  const conflicts: KeybindingConflict[] = [];
+  for (const [code, actions] of byCode.entries()) {
+    if (actions.length > 1) {
+      conflicts.push({ code, actions });
+    }
+  }
+  return conflicts;
+}
+
+export function formatKeyCode(code: string): string {
+  if (!code) return '—';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  const map: Record<string, string> = {
+    Space: 'SPACE',
+    ShiftLeft: 'L-SHIFT',
+    ShiftRight: 'R-SHIFT',
+    ControlLeft: 'L-CTRL',
+    ControlRight: 'R-CTRL',
+    AltLeft: 'L-ALT',
+    AltRight: 'R-ALT',
+    Tab: 'TAB',
+    Escape: 'ESC',
+    Enter: 'ENTER',
+    ArrowUp: '↑',
+    ArrowDown: '↓',
+    ArrowLeft: '←',
+    ArrowRight: '→',
+    Backspace: 'BKSP',
+  };
+  return map[code] ?? code.toUpperCase();
+}
+
+function matchesShiftOrCtrlAlias(boundCode: string, inputCode: string): boolean {
+  if (inputCode === boundCode) return true;
+  if (boundCode === 'ShiftLeft' && inputCode === 'ShiftRight') return true;
+  if (boundCode === 'ControlLeft' && inputCode === 'ControlRight') return true;
+  return false;
+}
 
 export class KeyboardInput {
   private heldKeys = new Set<string>();
+  private bindings: KeyBindings = { ...DEFAULT_KEYBINDINGS };
   private jumpBufferTimer = 0;
   private dodgeBufferTimer = 0;
   private heavyAttackBufferTimer = 0;
   private abilityBufferSlot: AbilitySlot | null = null;
   private abilityBufferTimer = 0;
 
+  setKeyBindings(bindings?: Partial<KeyBindings>): void {
+    this.bindings = resolveKeyBindings(bindings);
+  }
+
+  getKeyBindings(): KeyBindings {
+    return { ...this.bindings };
+  }
+
+  isPauseCode(code: string): boolean {
+    return code === this.bindings.pause || code === 'Escape' || code === 'KeyP';
+  }
+
   handleKeyDown(code: string): void {
     const wasHeld = this.heldKeys.has(code);
     this.heldKeys.add(code);
     if (!wasHeld) {
-      if (code === 'Space') {
+      if (code === this.bindings.jump) {
         this.jumpBufferTimer = 0.14;
-      } else if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      } else if (matchesShiftOrCtrlAlias(this.bindings.dodge, code)) {
         this.dodgeBufferTimer = 0.14;
-      } else if (code === 'KeyV') {
+      } else if (code === this.bindings.heavyAttack) {
         this.heavyAttackBufferTimer = 0.15;
-      } else if (code === 'KeyQ') {
+      } else if (code === this.bindings.abilityQ) {
         this.abilityBufferSlot = 'Q';
         this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyE') {
+      } else if (code === this.bindings.abilityE) {
         this.abilityBufferSlot = 'E';
         this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyR') {
+      } else if (code === this.bindings.abilityR) {
         this.abilityBufferSlot = 'R';
         this.abilityBufferTimer = 0.14;
-      } else if (code === 'KeyF') {
+      } else if (code === this.bindings.abilityF) {
         this.abilityBufferSlot = 'F';
         this.abilityBufferTimer = 0.14;
       }
@@ -60,10 +135,10 @@ export class KeyboardInput {
   getMovementAxes(): { x: number; z: number } {
     let x = 0;
     let z = 0;
-    if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) x -= 1;
-    if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) x += 1;
-    if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) z -= 1;
-    if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) z += 1;
+    if (this.heldKeys.has(this.bindings.left) || this.heldKeys.has('ArrowLeft')) x -= 1;
+    if (this.heldKeys.has(this.bindings.right) || this.heldKeys.has('ArrowRight')) x += 1;
+    if (this.heldKeys.has(this.bindings.forward) || this.heldKeys.has('ArrowUp')) z -= 1;
+    if (this.heldKeys.has(this.bindings.backward) || this.heldKeys.has('ArrowDown')) z += 1;
     return { x, z };
   }
 
@@ -72,11 +147,14 @@ export class KeyboardInput {
   }
 
   isSprintHeld(): boolean {
-    return this.heldKeys.has('ControlLeft') || this.heldKeys.has('ControlRight');
+    return (
+      this.heldKeys.has(this.bindings.sprint) ||
+      (this.bindings.sprint === 'ControlLeft' && this.heldKeys.has('ControlRight'))
+    );
   }
 
   isBlockHeld(): boolean {
-    return this.heldKeys.has('KeyB');
+    return this.heldKeys.has(this.bindings.block);
   }
 
   isJumpBuffered(): boolean {

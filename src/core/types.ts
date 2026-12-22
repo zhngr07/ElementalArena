@@ -35,12 +35,49 @@ export type ArenaBiomeId =
 
 export type TouchControlMode = 'auto' | 'always' | 'off';
 
+export type TouchButtonId =
+  | 'joystick'
+  | 'Q'
+  | 'E'
+  | 'R'
+  | 'F'
+  | 'jump'
+  | 'dodge'
+  | 'block'
+  | 'heavy'
+  | 'light';
+
+export interface TouchButtonPosition {
+  xPct: number; // 0..100 viewport width percent (center of button)
+  yPct: number; // 0..100 viewport height percent (center of button)
+}
+
 export interface TouchControlSettings {
   mode: TouchControlMode;
   buttonScale: number; // 0.75 to 1.35
   buttonOpacity: number; // 0.35 to 1.0
   cameraSensitivity: number; // 0.5 to 2.0
+  hiddenButtons?: TouchButtonId[];
+  buttonPositions?: Partial<Record<TouchButtonId, TouchButtonPosition>>;
 }
+
+export type KeyActionId =
+  | 'forward'
+  | 'backward'
+  | 'left'
+  | 'right'
+  | 'jump'
+  | 'dodge'
+  | 'sprint'
+  | 'block'
+  | 'heavyAttack'
+  | 'abilityQ'
+  | 'abilityE'
+  | 'abilityR'
+  | 'abilityF'
+  | 'pause';
+
+export type KeyBindings = Record<KeyActionId, string>;
 
 export interface GameSettings {
   graphicsQuality: GraphicsQuality;
@@ -58,6 +95,16 @@ export interface GameSettings {
   screenEffectsEnabled: boolean;
   selectedArenaId?: ArenaBiomeId;
   touchControls?: TouchControlSettings;
+  // Prototype 0.9 additions (all optional for full localStorage backwards compatibility)
+  language?: 'ru' | 'en';
+  hudScale?: number; // 0.75 to 1.25
+  invertCameraX?: boolean;
+  invertCameraY?: boolean;
+  keybindings?: Partial<KeyBindings>;
+  adaptiveResolution?: boolean;
+  reducedMotion?: boolean;
+  highContrastHud?: boolean;
+  largerText?: boolean;
 }
 
 export type GameMode =

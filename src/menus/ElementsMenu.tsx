@@ -3,6 +3,7 @@ import { ELEMENT_DEFINITIONS, ELEMENT_ORDER } from '../elements/ElementDefinitio
 import { ElementManager } from '../elements/ElementManager';
 import { ABILITY_DEFINITIONS } from '../abilities/AbilityRegistry';
 import type { AbilityId, ElementId } from '../core/types';
+import { useI18n } from '../i18n/i18n';
 import { ElementGlyph } from '../UI/ElementGlyph';
 
 interface ElementsMenuProps {
@@ -20,35 +21,35 @@ export function ElementsMenu({
   onBack,
   onConfirmPlay,
 }: ElementsMenuProps) {
+  const { t } = useI18n();
   const active = ELEMENT_DEFINITIONS[selectedElement];
+  const activeLoc = t.elements[selectedElement];
   const interactions = ElementManager.getInteractionPreviewText(selectedElement);
 
   return (
     <div
-      className="fixed inset-0 z-30 flex items-stretch justify-start p-4 md:p-6 pointer-events-none"
+      className="fixed inset-0 z-30 flex items-stretch justify-start p-3 sm:p-5 pointer-events-none ea-fade-in"
       style={{
-        background: `linear-gradient(90deg, rgba(8,11,17,0.94) 0%, rgba(8,11,17,0.88) 54%, rgba(8,11,17,0.18) 100%)`,
+        background: `linear-gradient(90deg, rgba(8,11,17,0.95) 0%, rgba(8,11,17,0.88) 54%, rgba(8,11,17,0.18) 100%)`,
       }}
     >
       <div
-        className="w-full max-w-3xl bg-[#0d1119]/95 border p-4 md:p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto pointer-events-auto"
+        className="w-full max-w-3xl bg-[#0d1119]/96 border p-4 md:p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto ea-scroll pointer-events-auto"
         style={{ borderColor: `${active.primaryHex}66` }}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-2.5">
           <div>
-            <h1 className="font-display text-xl font-bold tracking-wider text-[#f3f0ea]">
-              ELEMENTAL DISCIPLINES
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-wider text-[#f3f0ea]">
+              {t.elementsScreen.title}
             </h1>
-            <p className="text-xs text-[#9aa4b4] mt-0.5">
-              Inspect live 3D stance and trigger ability previews on the arena floor.
-            </p>
+            <p className="text-xs text-[#9aa4b4] mt-0.5">{t.elementsScreen.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onBack}
             className="px-4 py-1.5 text-xs font-medium text-[#d4d9e3] bg-[#161c28] hover:bg-[#1f2838] border border-white/15 cursor-pointer whitespace-nowrap shrink-0"
           >
-            Back to Menu
+            {t.common.backToMenu}
           </button>
         </div>
 
@@ -56,6 +57,7 @@ export function ElementsMenu({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {ELEMENT_ORDER.map((id) => {
             const meta = ELEMENT_DEFINITIONS[id];
+            const loc = t.elements[id];
             const isSelected = id === selectedElement;
             return (
               <button
@@ -70,16 +72,18 @@ export function ElementsMenu({
                 }}
               >
                 <div className="flex items-center justify-between">
-                  <ElementGlyph element={id} size={24} />
+                  <ElementGlyph element={id} size={22} />
                   <span
-                    className="text-[11px] font-semibold uppercase tracking-wider"
+                    className="text-[10px] font-semibold uppercase tracking-wider"
                     style={{ color: meta.secondaryHex }}
                   >
-                    {isSelected ? 'Active' : 'Select'}
+                    {isSelected ? t.common.active : t.common.select}
                   </span>
                 </div>
-                <div className="font-display text-base font-bold text-[#f3f0ea]">{meta.name}</div>
-                <div className="text-[11px] text-[#9aa4b4] truncate">{meta.title}</div>
+                <div className="font-display text-sm sm:text-base font-bold text-[#f3f0ea]">
+                  {loc.name}
+                </div>
+                <div className="text-[11px] text-[#9aa4b4] truncate">{loc.title}</div>
               </button>
             );
           })}
@@ -95,16 +99,16 @@ export function ElementsMenu({
               <div className="flex items-center gap-2.5">
                 <ElementGlyph element={active.id} size={28} />
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#f3f0ea]">{active.name}</h2>
-                  <p className="text-[11px] text-[#b9c0cc]">{active.discipline}</p>
+                  <h2 className="font-display text-lg font-bold text-[#f3f0ea]">{activeLoc.name}</h2>
+                  <p className="text-[11px] text-[#b9c0cc]">{activeLoc.discipline}</p>
                 </div>
               </div>
-              <p className="text-xs text-[#cbd5e1] leading-relaxed mt-2.5">{active.summary}</p>
+              <p className="text-xs text-[#cbd5e1] leading-relaxed mt-2.5">{activeLoc.summary}</p>
             </div>
 
             <div className="border-t border-white/10 pt-2.5">
               <div className="text-[10px] font-display tracking-widest text-[#d99b43] uppercase mb-1.5">
-                Elemental Combos
+                {t.elementsScreen.combosTitle}
               </div>
               <ul className="space-y-1 text-[11px] text-[#cbd5e1]">
                 {interactions.map((line) => (
@@ -117,10 +121,10 @@ export function ElementsMenu({
           <div className="space-y-2 flex flex-col justify-center">
             {(
               [
-                ['Offense', active.stats.offense],
-                ['Defense', active.stats.defense],
-                ['Mobility', active.stats.mobility],
-                ['Control', active.stats.control],
+                [t.elementsScreen.stats.offense, active.stats.offense],
+                [t.elementsScreen.stats.defense, active.stats.defense],
+                [t.elementsScreen.stats.mobility, active.stats.mobility],
+                [t.elementsScreen.stats.control, active.stats.control],
               ] as const
             ).map(([label, val]) => (
               <div key={label} className="space-y-1">
@@ -143,6 +147,7 @@ export function ElementsMenu({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {active.kit.map((item) => {
             const def = ABILITY_DEFINITIONS[item.id];
+            const loc = t.elementRoles[item.id];
             return (
               <div
                 key={item.id}
@@ -155,7 +160,7 @@ export function ElementsMenu({
                         {def.slot}
                       </span>
                       <span className="font-display text-sm font-bold text-[#f3f0ea] truncate">
-                        {def.name}
+                        {loc?.name ?? def.name}
                       </span>
                     </div>
                     <button
@@ -165,20 +170,25 @@ export function ElementsMenu({
                       className="px-2.5 py-1 flex items-center gap-1 text-[11px] font-semibold text-[#fde68a] bg-[#182030] hover:bg-[#232f46] border border-[#d99b43]/40 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Sparkles size={12} />
-                      <span>Preview</span>
+                      <span>{t.common.preview}</span>
                     </button>
                   </div>
-                  <p className="text-xs text-[#9aa4b4] leading-relaxed">{def.description}</p>
+                  <p className="text-xs text-[#9aa4b4] leading-relaxed">
+                    {loc?.description ?? def.description}
+                  </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#cbd5e1] font-mono-num border-t border-white/5 pt-2">
                   <span>DMG {def.damage}</span>
                   <span aria-hidden="true">·</span>
-                  <span>EN {def.energyCost}</span>
+                  <span>
+                    {t.common.energyShort} {def.energyCost}
+                  </span>
                   <span aria-hidden="true">·</span>
-                  <span>CD {def.cooldown.toFixed(1)}s</span>
-                  <span aria-hidden="true">·</span>
-                  <span>CAST {def.castDuration.toFixed(2)}s</span>
+                  <span>
+                    {t.common.cooldownShort} {def.cooldown.toFixed(1)}
+                    {t.common.secondsShort}
+                  </span>
                 </div>
               </div>
             );
@@ -191,14 +201,14 @@ export function ElementsMenu({
             onClick={onBack}
             className="px-5 py-2.5 text-xs font-medium text-[#cbd5e1] bg-[#161c28] hover:bg-[#1f2838] border border-white/15 cursor-pointer whitespace-nowrap"
           >
-            Return
+            {t.common.back}
           </button>
           <button
             type="button"
             onClick={onConfirmPlay}
             className="px-6 py-2.5 font-display text-xs font-bold tracking-widest text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] border border-[#f7e1b5]/60 cursor-pointer whitespace-nowrap"
           >
-            ENTER ARENA AS {active.name.toUpperCase()}
+            {t.elementsScreen.enterArenaWith}: {activeLoc.name.toUpperCase()}
           </button>
         </div>
       </div>

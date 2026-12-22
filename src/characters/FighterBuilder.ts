@@ -142,22 +142,22 @@ export function buildHumanoidFighter(
   telegraphRing.visible = false;
   root.add(telegraphRing);
 
-  // Calibrated PBR Materials (distinct roughness & metalness contrast)
+  // Calibrated PBR Materials (distinct roughness & metalness contrast for crisp daylight readability)
   const armorMat = assets.trackMaterial(
     new THREE.MeshStandardMaterial({
       color: palette.armorHex,
       roughnessMap: textures.armorRoughnessMap,
-      roughness: 0.44,
-      metalness: 0.65,
+      roughness: 0.34,
+      metalness: 0.68,
     }),
   );
   const clothMat = assets.trackMaterial(
     new THREE.MeshStandardMaterial({
       color: palette.clothHex,
       bumpMap: textures.fabricBumpMap,
-      bumpScale: 0.025,
-      roughness: 0.86,
-      metalness: 0.04,
+      bumpScale: 0.032,
+      roughness: 0.91,
+      metalness: 0.02,
       side: THREE.DoubleSide,
     }),
   );
@@ -165,9 +165,9 @@ export function buildHumanoidFighter(
     new THREE.MeshStandardMaterial({
       color: palette.trimClothHex,
       bumpMap: textures.fabricBumpMap,
-      bumpScale: 0.02,
-      roughness: 0.78,
-      metalness: 0.08,
+      bumpScale: 0.026,
+      roughness: 0.74,
+      metalness: 0.12,
       side: THREE.DoubleSide,
     }),
   );
@@ -175,22 +175,22 @@ export function buildHumanoidFighter(
     new THREE.MeshStandardMaterial({
       color: palette.leatherHex,
       bumpMap: textures.leatherBumpMap,
-      bumpScale: 0.025,
-      roughness: 0.72,
-      metalness: 0.08,
+      bumpScale: 0.032,
+      roughness: 0.68,
+      metalness: 0.1,
     }),
   );
   const metalTrimMat = assets.trackMaterial(
     new THREE.MeshStandardMaterial({
       color: palette.metalHex,
-      roughness: 0.24,
-      metalness: 0.88,
+      roughness: 0.2,
+      metalness: 0.92,
     }),
   );
   const skinMat = assets.trackMaterial(
     new THREE.MeshStandardMaterial({
       color: palette.skinHex,
-      roughness: 0.62,
+      roughness: 0.58,
       metalness: 0.02,
     }),
   );
@@ -198,9 +198,9 @@ export function buildHumanoidFighter(
     new THREE.MeshStandardMaterial({
       color: palette.primaryHex,
       emissive: palette.glowHex,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.55,
       roughness: 0.18,
-      metalness: 0.15,
+      metalness: 0.16,
     }),
   );
 
@@ -786,11 +786,11 @@ export function buildHumanoidFighter(
     new THREE.MeshStandardMaterial({
       color: palette.glowHex,
       emissive: palette.glowHex,
-      emissiveIntensity: 1.9,
+      emissiveIntensity: 1.35,
       transparent: true,
-      opacity: 0.72,
-      roughness: 0.2,
-      metalness: 0.25,
+      opacity: 0.54,
+      roughness: 0.22,
+      metalness: 0.22,
       side: THREE.DoubleSide,
       depthWrite: false,
     }),

@@ -72,8 +72,21 @@ export class ElementalVFXManager {
     }
   }
 
+  private allowDynamicLights = true;
+
+  setGraphicsQuality(quality: 'low' | 'medium' | 'high' | 'ultra'): void {
+    this.allowDynamicLights = quality !== 'low' && !this.isSoftwareGl;
+    if (!this.allowDynamicLights) {
+      for (const slot of this.lightPool) {
+        slot.light.visible = false;
+        slot.light.intensity = 0;
+        slot.life = 0;
+      }
+    }
+  }
+
   private flashDynamicLight(x: number, y: number, z: number, colorHex: string, intensity: number, duration = 0.45): void {
-    if (this.isSoftwareGl) return; // Maintain peak headless/software WebGL performance
+    if (!this.allowDynamicLights) return; // Maintain peak mobile low / headless WebGL performance
     const slot = this.lightPool[this.lightCursor % MAX_DYNAMIC_LIGHTS];
     this.lightCursor++;
     slot.light.color.set(colorHex);

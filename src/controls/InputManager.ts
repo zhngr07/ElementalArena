@@ -1,4 +1,4 @@
-import type { AbilitySlot } from '../core/types';
+import type { AbilitySlot, KeyBindings } from '../core/types';
 import { GamepadInput } from './GamepadInput';
 import { KeyboardInput } from './KeyboardInput';
 import { MouseInput } from './MouseInput';
@@ -64,6 +64,10 @@ export class InputManager {
     }
   }
 
+  setKeyBindings(bindings?: Partial<KeyBindings>): void {
+    this.keyboard.setKeyBindings(bindings);
+  }
+
   requestPointerLock(): void {
     if (!this.targetElement) return;
     try {
@@ -114,7 +118,7 @@ export class InputManager {
   private handleKeyDown = (e: KeyboardEvent): void => {
     const code = e.code;
 
-    if (code === 'Tab' || code === 'KeyP' || code === 'Escape') {
+    if (this.keyboard.isPauseCode(code)) {
       if (this.enabled) {
         if (code === 'Tab') e.preventDefault();
         this.onPauseRequested?.();
@@ -124,7 +128,7 @@ export class InputManager {
 
     if (!this.enabled) return;
 
-    if (code === 'Space') {
+    if (code === this.keyboard.getKeyBindings().jump || code === 'Space') {
       e.preventDefault();
     }
 

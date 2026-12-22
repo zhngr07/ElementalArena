@@ -1,4 +1,12 @@
-import type { GameSettings, GraphicsQuality, PillarObstacle, QualityPresetConfig } from './types.ts';
+import type {
+  GameSettings,
+  GraphicsQuality,
+  KeyBindings,
+  PillarObstacle,
+  QualityPresetConfig,
+  TouchButtonId,
+  TouchButtonPosition,
+} from './types.ts';
 
 export const ARENA_RADIUS = 32;
 export const ARENA_WALL_HEIGHT = 1.6;
@@ -83,6 +91,36 @@ export const GRAPHICS_PRESETS: Record<GraphicsQuality, QualityPresetConfig> = {
   },
 };
 
+export const DEFAULT_KEYBINDINGS: KeyBindings = {
+  forward: 'KeyW',
+  backward: 'KeyS',
+  left: 'KeyA',
+  right: 'KeyD',
+  jump: 'Space',
+  dodge: 'ShiftLeft',
+  sprint: 'ControlLeft',
+  block: 'KeyB',
+  heavyAttack: 'KeyV',
+  abilityQ: 'KeyQ',
+  abilityE: 'KeyE',
+  abilityR: 'KeyR',
+  abilityF: 'KeyF',
+  pause: 'Tab',
+};
+
+export const DEFAULT_TOUCH_BUTTON_POSITIONS: Record<TouchButtonId, TouchButtonPosition> = {
+  joystick: { xPct: 12, yPct: 78 },
+  Q: { xPct: 68, yPct: 62 },
+  E: { xPct: 76, yPct: 58 },
+  R: { xPct: 84, yPct: 58 },
+  F: { xPct: 92, yPct: 62 },
+  jump: { xPct: 64, yPct: 83 },
+  dodge: { xPct: 72, yPct: 83 },
+  block: { xPct: 80, yPct: 83 },
+  heavy: { xPct: 88, yPct: 77 },
+  light: { xPct: 93, yPct: 88 },
+};
+
 export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: 'high',
   mouseSensitivity: 1.0,
@@ -98,10 +136,20 @@ export const DEFAULT_SETTINGS: GameSettings = {
   showDamageNumbers: true,
   screenEffectsEnabled: true,
   selectedArenaId: 'elemental_temple',
+  hudScale: 1.0,
+  invertCameraX: false,
+  invertCameraY: false,
+  adaptiveResolution: true,
+  reducedMotion: false,
+  highContrastHud: false,
+  largerText: false,
+  keybindings: { ...DEFAULT_KEYBINDINGS },
   touchControls: {
     mode: 'auto',
     buttonScale: 1.0,
-    buttonOpacity: 0.8,
+    buttonOpacity: 0.85,
     cameraSensitivity: 1.0,
+    hiddenButtons: [],
+    buttonPositions: {},
   },
 };

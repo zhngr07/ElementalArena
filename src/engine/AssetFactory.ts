@@ -128,30 +128,52 @@ export class AssetFactory {
 
     ctx.clearRect(0, 0, size, size);
 
-    ctx.strokeStyle = 'rgba(217, 155, 67, 0.65)';
-    ctx.lineWidth = 5;
+    // Outer antique-brass sanctuary borders
+    ctx.strokeStyle = 'rgba(186, 146, 74, 0.72)';
+    ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.46, 0, Math.PI * 2);
+    ctx.arc(cx, cy, size * 0.47, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(217, 155, 67, 0.35)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(218, 184, 112, 0.48)';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.42, 0, Math.PI * 2);
+    ctx.arc(cx, cy, size * 0.435, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = 'rgba(180, 196, 218, 0.38)';
+    // Inner interlocking orbital brass rings (matching courtyard inlay)
+    ctx.strokeStyle = 'rgba(196, 158, 86, 0.62)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, size * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(186, 146, 74, 0.5)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(cx, cy, size * 0.22, 0, Math.PI * 2);
+    ctx.arc(cx, cy, size * 0.145, 0, Math.PI * 2);
     ctx.stroke();
 
+    // 4 overlapping subtle astrolabe arcs
+    ctx.strokeStyle = 'rgba(202, 168, 98, 0.44)';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const ox = cx + Math.cos(a) * size * 0.165;
+      const oy = cy + Math.sin(a) * size * 0.165;
+      ctx.beginPath();
+      ctx.arc(ox, oy, size * 0.145, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // 8 crisp cardinal & diagonal rays
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      const r1 = i % 6 === 0 ? size * 0.34 : size * 0.405;
-      const r2 = size * 0.455;
-      ctx.strokeStyle = i % 6 === 0 ? 'rgba(244, 185, 96, 0.78)' : 'rgba(195, 205, 220, 0.3)';
-      ctx.lineWidth = i % 6 === 0 ? 4 : 2;
+      const isMajor = i % 3 === 0;
+      const r1 = isMajor ? size * 0.28 : size * 0.415;
+      const r2 = size * 0.465;
+      ctx.strokeStyle = isMajor ? 'rgba(218, 178, 102, 0.72)' : 'rgba(180, 150, 96, 0.34)';
+      ctx.lineWidth = isMajor ? 3.5 : 1.8;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);

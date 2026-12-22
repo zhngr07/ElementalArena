@@ -28,6 +28,8 @@ import { OnlineMatchResultsModal } from './menus/OnlineMatchResultsModal';
 import { ControlGuideModal } from './UI/ControlGuideModal';
 import { GameHUD } from './UI/GameHUD';
 import { TouchControlsOverlay } from './UI/TouchControlsOverlay';
+import { MobileControlEditor } from './UI/MobileControlEditor';
+import { I18nProvider, detectInitialLanguage, useI18n, type LanguageCode } from './i18n/i18n';
 import { detectPlatform, shouldShowTouchControls } from './platform/PlatformDetector';
 import { OnlineClient, type OnlineSessionState } from './multiplayer/OnlineClient';
 import {
@@ -81,23 +83,60 @@ function loadSavedElement(): ElementId {
   return 'fire';
 }
 
+function ExitedScreen({ onReturn }: { onReturn: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-[#07090e]/94 ea-fade-in">
+      <div className="max-w-md w-full bg-[#0d1119] border border-[#d99b43]/35 p-8 text-center flex flex-col gap-4">
+        <h1 className="font-display text-2xl font-bold tracking-widest text-[#f3f0ea]">
+          {t.menu.arenaClosedTitle}
+        </h1>
+        <p className="text-sm text-[#9aa4b4]">{t.menu.arenaClosedBody}</p>
+        <button
+          type="button"
+          onClick={onReturn}
+          className="mt-2 py-3 font-display text-sm font-bold tracking-widest text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer"
+        >
+          {t.menu.returnToMainMenu}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
 
   const [screen, setScreen] = useState<GameScreen>('title');
   const [returnScreenFromSettings, setReturnScreenFromSettings] = useState<'title' | 'paused'>('title');
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
   const [selectedElement, setSelectedElement] = useState<ElementId>(loadSavedElement);
   const [pendingMode, setPendingMode] = useState<GameMode>('duel');
   const [selectedPersonality, setSelectedPersonality] = useState<AIPersonalityId>('tactician');
   const [selectedDifficulty, setSelectedDifficulty] = useState<AIDifficultyTier>('fighter');
   const [progression, setProgression] = useState<ProgressionState>(loadProgressionState);
-  const [settings, setSettings] = useState<GameSettings>(loadSavedSettings);
+  const [settings, setSettings] = useState<GameSettings>(() => {
+    const loaded = loadSavedSettings();
+    return {
+      ...loaded,
+      language: loaded.language ?? detectInitialLanguage(),
+    };
+  });
   const [economy, setEconomy] = useState<EconomyState>(loadEconomyState);
   const [storeInitialTopUp, setStoreInitialTopUp] = useState(false);
   const [hudState, setHudState] = useState<MatchHUDState | null>(null);
   const [matchResult, setMatchResult] = useState<MatchResultStats | null>(null);
   const [muted, setMuted] = useState(false);
+
+  const activeLanguage: LanguageCode = settings.language ?? detectInitialLanguage();
+
+  useEffect(() => {
+    document.documentElement.lang = activeLanguage;
+    document.documentElement.classList.toggle('ea-reduced-motion', Boolean(settings.reducedMotion));
+    document.documentElement.classList.toggle('ea-high-contrast', Boolean(settings.highContrastHud));
+    document.documentElement.classList.toggle('ea-large-text', Boolean(settings.largerText));
+  }, [activeLanguage, settings.reducedMotion, settings.highContrastHud, settings.largerText]);
 
   const onlineClientRef = useRef<OnlineClient | null>(null);
   if (!onlineClientRef.current) {
@@ -374,7 +413,12 @@ export default function App() {
         auraId: economyRef.current.equipped.auraId,
         abilitySkinId: economyRef.current.equipped.abilitySkinId,
         schoolAffiliation: (schoolOverride ?? onlineSchoolAffiliation) || null,
-        platform: platformInfo.platform === 'mobile_web' ? 'android' : platformInfo.platform,
+        platform:
+          platformInfo.platform === 'desktop' ||
+          platformInfo.platform === 'android' ||
+          platformInfo.platform === 'ios'
+            ? platformInfo.platform
+            : 'android',
       });
     },
     [onlineProfile.accountId, onlineDisplayName, onlineSchoolAffiliation, selectedElement, platformInfo.platform],
@@ -442,7 +486,15 @@ export default function App() {
     });
   }, []);
 
+  const handleLanguageChange = useCallback(
+    (lang: LanguageCode) => {
+      handleSettingsChange({ ...settings, language: lang });
+    },
+    [settings, handleSettingsChange],
+  );
+
   return (
+    <I18nProvider language={activeLanguage} onChangeLanguage={handleLanguageChange}>
     <main className="relative w-screen h-screen overflow-hidden bg-[#090b0f]">
       {/* Isolated WebGL Viewport Container */}
       <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
@@ -725,13 +777,26 @@ export default function App() {
         />
       )}
 
-      {screen === 'settings' && (
+      {screen === 'settings' && !mobileEditorOpen && (
         <SettingsMenu
           settings={settings}
           onChange={handleSettingsChange}
+          onOpenMobileEditor={() => setMobileEditorOpen(true)}
           onBack={() => {
             engineRef.current?.audio.playMenuClick();
             setScreen(returnScreenFromSettings);
+          }}
+        />
+      )}
+
+      {mobileEditorOpen && (
+        <MobileControlEditor
+          element={selectedElement}
+          initialSettings={settings.touchControls ?? DEFAULT_SETTINGS.touchControls!}
+          onCancel={() => setMobileEditorOpen(false)}
+          onSave={(nextTouch) => {
+            handleSettingsChange({ ...settings, touchControls: nextTouch });
+            setMobileEditorOpen(false);
           }}
         />
       )}
@@ -741,6 +806,8 @@ export default function App() {
           hud={hudState}
           muted={muted}
           hideBottomDockForTouch={showTouchHud}
+          hudScale={settings.hudScale ?? 1.0}
+          highContrast={Boolean(settings.highContrastHud)}
           onToggleMute={handleToggleMute}
           onPause={() => {
             engineRef.current?.setPaused(true);
@@ -753,13 +820,14 @@ export default function App() {
         />
       )}
 
-      {screen === 'playing' && hudState && showTouchHud && engineRef.current && (
+      {screen === 'playing' && hudState && showTouchHud && !mobileEditorOpen && engineRef.current && (
         <TouchControlsOverlay
           touch={engineRef.current.input.touch}
           element={hudState.player.element}
           abilities={hudState.player.abilities}
           settings={settings.touchControls ?? DEFAULT_SETTINGS.touchControls!}
           disabled={Boolean(hudState.introActive)}
+          highContrast={Boolean(settings.highContrastHud)}
         />
       )}
 
@@ -842,25 +910,8 @@ export default function App() {
         />
       )}
 
-      {screen === 'exited' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-6 bg-[#07090e]/94">
-          <div className="max-w-md w-full bg-[#0d1119] border border-[#d99b43]/35 p-8 text-center flex flex-col gap-4">
-            <h1 className="font-display text-2xl font-bold tracking-widest text-[#f3f0ea]">
-              ARENA CLOSED
-            </h1>
-            <p className="text-sm text-[#9aa4b4]">
-              Your session in Elemental Arena has ended. Return whenever you are ready to step back onto the stone.
-            </p>
-            <button
-              type="button"
-              onClick={() => setScreen('title')}
-              className="mt-2 py-3 font-display text-sm font-bold tracking-widest text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer"
-            >
-              RETURN TO MAIN MENU
-            </button>
-          </div>
-        </div>
-      )}
+      {screen === 'exited' && <ExitedScreen onReturn={() => setScreen('title')} />}
     </main>
+    </I18nProvider>
   );
 }

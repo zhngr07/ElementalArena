@@ -101,6 +101,9 @@ export class GameEngine {
   private hudEmitTimer = 0;
   private frameId = 0;
   private disposed = false;
+  private dynamicResScale = 1.0;
+  private frameTimeAccum = 0;
+  private frameTimeCount = 0;
 
   // Prototype 0.5 Feedback & Cosmetic Loadout State
   private feedbackBanner: HUDFeedbackBanner | null = null;
@@ -177,7 +180,7 @@ export class GameEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -275,7 +278,9 @@ export class GameEngine {
 
   applySettings(next: GameSettings): void {
     this.settings = { ...next };
+    this.input.setKeyBindings(next.keybindings);
     this.arena.applyQualityPreset(next.graphicsQuality);
+    this.elementalVfx.setGraphicsQuality(next.graphicsQuality);
     this.particles.applyDensitySettings(
       next.graphicsQuality,
       next.particleDensity,
@@ -288,6 +293,9 @@ export class GameEngine {
       next.environmentVolume,
     );
     this.cameraRig.setShakeIntensity(next.cameraShakeIntensity);
+    if (!next.adaptiveResolution) {
+      this.dynamicResScale = 1.0;
+    }
     if (next.selectedArenaId && next.selectedArenaId !== this.selectedArenaId && this.mode !== 'online') {
       this.setArena(next.selectedArenaId);
     }
@@ -460,9 +468,9 @@ export class GameEngine {
     const preset = GRAPHICS_PRESETS[this.settings.graphicsQuality];
     const targetRatio = Math.min(
       preset.pixelRatioCap,
-      (window.devicePixelRatio || 1) * this.settings.resolutionScale,
+      (window.devicePixelRatio || 1) * this.settings.resolutionScale * this.dynamicResScale,
     );
-    this.renderer.setPixelRatio(Math.max(0.75, targetRatio));
+    this.renderer.setPixelRatio(Math.max(0.65, targetRatio));
   }
 
   private handleResize(): void {
@@ -774,6 +782,25 @@ export class GameEngine {
 
       this.step(dt);
       this.renderer.render(this.scene, this.camera);
+
+      if (!this.isSoftwareGl && this.settings.adaptiveResolution && this.simState === 'playing') {
+        this.frameTimeAccum += rawDt;
+        this.frameTimeCount += 1;
+        if (this.frameTimeCount >= 45) {
+          const avgMs = (this.frameTimeAccum / this.frameTimeCount) * 1000;
+          this.frameTimeAccum = 0;
+          this.frameTimeCount = 0;
+          const prevScale = this.dynamicResScale;
+          if (avgMs > 28 && this.dynamicResScale > 0.68) {
+            this.dynamicResScale = Math.max(0.68, this.dynamicResScale - 0.1);
+          } else if (avgMs < 18 && this.dynamicResScale < 1.0) {
+            this.dynamicResScale = Math.min(1.0, this.dynamicResScale + 0.05);
+          }
+          if (Math.abs(prevScale - this.dynamicResScale) > 0.001) {
+            this.applyRendererResolution();
+          }
+        }
+      }
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -1109,6 +1136,8 @@ export class GameEngine {
         pSpeed,
         this.player.combat.dodgeTimer > 0,
         this.player.combat.castTimer > 0 || this.player.combat.castingTimer > 0,
+        Boolean(this.settings.invertCameraX),
+        Boolean(this.settings.invertCameraY),
       );
 
       const nowSec = this.totalElapsed;
@@ -1550,6 +1579,8 @@ export class GameEngine {
       pSpeed,
       this.player.combat.dodgeTimer > 0,
       this.player.combat.castTimer > 0 || this.player.combat.castingTimer > 0,
+      Boolean(this.settings.invertCameraX),
+      Boolean(this.settings.invertCameraY),
     );
 
     const nowSec = this.totalElapsed;

@@ -1,10 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Pause, RotateCcw, Shield, Sparkles, Volume2, VolumeX, Wifi, WifiOff, Zap } from 'lucide-react';
+import {
+  Pause,
+  RotateCcw,
+  Shield,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
 import type { MatchHUDState, TrainingDummyMode } from '../core/types';
-import { AI_PERSONALITIES } from '../ai/AIPersonality';
 import { COMBAT_CONFIG } from '../combat/CombatConfig';
 import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
-import { TIER_METADATA } from '../store/ProgressionStore';
+import { useI18n } from '../i18n/i18n';
 import { AbilityIcon } from './AbilityIcon';
 import { ElementGlyph } from './ElementGlyph';
 import {
@@ -17,6 +24,8 @@ interface GameHUDProps {
   hud: MatchHUDState;
   muted: boolean;
   hideBottomDockForTouch?: boolean;
+  hudScale?: number;
+  highContrast?: boolean;
   onToggleMute: () => void;
   onPause: () => void;
   onRequestLock: () => void;
@@ -24,13 +33,6 @@ interface GameHUDProps {
   onChangeDummyMode: (mode: TrainingDummyMode) => void;
   onResetTraining: () => void;
 }
-
-const DUMMY_MODE_LABELS: Array<{ id: TrainingDummyMode; label: string }> = [
-  { id: 'stationary', label: 'Stationary' },
-  { id: 'moving', label: 'Moving' },
-  { id: 'defensive', label: 'Defensive' },
-  { id: 'sparring', label: 'AI Sparring' },
-];
 
 function formatTimer(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -43,6 +45,8 @@ export function GameHUD({
   hud,
   muted,
   hideBottomDockForTouch = false,
+  hudScale = 1.0,
+  highContrast = false,
   onToggleMute,
   onPause,
   onRequestLock,
@@ -50,18 +54,29 @@ export function GameHUD({
   onChangeDummyMode,
   onResetTraining,
 }: GameHUDProps) {
+  const { t } = useI18n();
   const { player, opponent } = hud;
   const playerPalette = ELEMENT_DEFINITIONS[player.element];
   const oppPalette = ELEMENT_DEFINITIONS[opponent.element];
+  const playerElName = t.elements[player.element].name;
+  const oppElName = t.elements[opponent.element].name;
+
   const [trainingPanelView, setTrainingPanelView] = useState<'controls' | 'tutorials' | 'abilities'>('controls');
   const [activeLessonTab, setActiveLessonTab] = useState<TrainingTabId>('movement');
-  const [trainingPanelOpen, setTrainingPanelOpen] = useState(!hideBottomDockForTouch);
+  const [trainingPanelOpen, setTrainingPanelOpen] = useState(
+    () => !hideBottomDockForTouch && (typeof window === 'undefined' || window.innerHeight >= 520),
+  );
 
   useEffect(() => {
-    setTrainingPanelOpen(!hideBottomDockForTouch);
+    const syncOpen = () => {
+      setTrainingPanelOpen(!hideBottomDockForTouch && window.innerHeight >= 520);
+    };
+    syncOpen();
+    window.addEventListener('resize', syncOpen);
+    return () => window.removeEventListener('resize', syncOpen);
   }, [hideBottomDockForTouch]);
 
-  // Trailing damage ghost bars for AAA fighting game feel
+  // Trailing damage ghost bars for crisp fighting-game impact feel
   const [playerTrail, setPlayerTrail] = useState(player.hp);
   const [oppTrail, setOppTrail] = useState(opponent.hp);
 
@@ -97,8 +112,55 @@ export function GameHUD({
             ? 'rgba(220, 38, 38, 0.28)'
             : null;
 
+  const dummyModes: Array<{ id: TrainingDummyMode; label: string }> = [
+    { id: 'stationary', label: t.hud.dummyStationary },
+    { id: 'moving', label: t.hud.dummyMoving },
+    { id: 'defensive', label: t.hud.dummyDefensive },
+    { id: 'sparring', label: t.hud.dummySparring },
+  ];
+
+  const effectiveScale = hideBottomDockForTouch ? 1.0 : Math.max(0.75, Math.min(1.25, hudScale));
+  const panelCls = highContrast
+    ? 'ea-hud-panel bg-black/92 border-white/85'
+    : 'ea-hud-panel bg-[#101824]/68 border-white/22';
+
+  const modeLabel = t.modes[hud.mode]?.label ?? hud.modeLabel;
+  const connLabel = hud.online
+    ? hud.online.connectionStatus === 'connected'
+      ? t.common.connected
+      : hud.online.connectionStatus === 'connecting'
+        ? t.common.connecting
+        : hud.online.connectionStatus === 'unstable'
+          ? t.common.unstable
+          : hud.online.connectionStatus === 'reconnecting'
+            ? t.common.reconnecting
+            : t.common.disconnected
+    : '';
+
+  const oppStateText = opponent.isStunned
+    ? t.hud.stunned
+    : opponent.isImprisoned
+      ? t.hud.imprisoned
+      : opponent.isSlowed
+        ? t.hud.slowed
+        : opponent.isBlocking
+          ? t.hud.blocking
+          : opponent.isShielded
+            ? t.hud.shielded
+            : t.common.active;
+
+  const actionStateText = (state: string) => t.hud.states[state] ?? state.replace('_', ' ');
+
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden">
+    <div
+      className="fixed inset-0 z-10 pointer-events-none select-none overflow-hidden"
+      style={{
+        paddingTop: 'env(safe-area-inset-top)',
+        paddingLeft: 'env(safe-area-inset-left)',
+        paddingRight: 'env(safe-area-inset-right)',
+        paddingBottom: 'env(safe-area-inset-bottom)',
+      }}
+    >
       {/* Subtle critical low-HP peripheral border vignette */}
       {lowHp && (
         <div
@@ -162,263 +224,314 @@ export function GameHUD({
             </div>
           )}
           {!ev.isDodged && (
-            <div>{ev.isBlocked ? `BLOCKED -${ev.amount}` : `-${ev.amount}`}</div>
+            <div>
+              {ev.isBlocked ? `${t.hud.blocked} -${ev.amount}` : `-${ev.amount}`}
+            </div>
           )}
         </div>
       ))}
 
-      {/* TOP BAR: Player Vital Cluster | Round & Timer | Opponent Vital Cluster */}
-      <div className="w-full px-5 md:px-8 pt-4 flex items-start justify-between gap-4">
-        {/* Player Cluster */}
-        <div className="w-full max-w-[355px] bg-[#0a0d14]/90 border border-[#d99b43]/35 p-3">
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <ElementGlyph element={player.element} size={20} />
-              <span className="font-display text-sm font-bold text-[#f3f0ea] truncate">
-                {player.name}
-              </span>
-              <span className="text-xs font-medium" style={{ color: playerPalette.secondaryHex }}>
-                {playerPalette.name}
-              </span>
-            </div>
-            <span className="font-mono-num text-xs font-bold text-[#f3f0ea]">
-              {player.hp} / {player.maxHp}
-            </span>
-          </div>
+      {/* Subtle Top Atmospheric Scrim so white typography stays legible over sunlit sky */}
+      <div className="fixed inset-x-0 top-0 h-24 sm:h-28 bg-gradient-to-b from-[#0b1320]/48 via-[#0b1320]/16 to-transparent pointer-events-none" />
 
-          {/* Health Bar with trailing damage ghost */}
-          <div className="relative h-3.5 bg-[#161b26] border border-white/10 overflow-hidden mb-1.5">
+      {/* TOP BAR: Player Diamond Portrait & Tapered Vital | Center Diamond Timer | Opponent Vital & Diamond Portrait */}
+      <div
+        className="relative w-full px-3 sm:px-6 md:px-8 pt-2.5 sm:pt-4 flex items-start justify-between gap-2 sm:gap-5"
+        style={
+          effectiveScale !== 1
+            ? {
+                transform: `scale(${effectiveScale})`,
+                transformOrigin: 'top center',
+              }
+            : undefined
+        }
+      >
+        {/* Player Cluster */}
+        <div className="flex-1 min-w-0 max-w-[380px] flex items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
+          {/* Rotated Diamond Portrait Frame */}
+          <div className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center">
             <div
-              className="absolute inset-y-0 left-0 bg-[#f7e1b5]/70 transition-[width] duration-300"
-              style={{ width: `${playerTrailPct}%` }}
-            />
-            <div
-              className="absolute inset-y-0 left-0 transition-[width] duration-100"
+              className="absolute inset-0 rotate-45 border transition-colors"
               style={{
-                width: `${playerHpPct}%`,
-                backgroundColor: lowHp ? '#dc2626' : '#c2410c',
+                backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(16,24,36,0.72)',
+                borderColor: highContrast ? '#ffffff' : 'rgba(232,226,214,0.58)',
+                boxShadow: `inset 0 0 12px ${playerPalette.primaryHex}44, 0 2px 10px rgba(0,0,0,0.35)`,
               }}
             />
+            <div
+              className="absolute inset-[3px] rotate-45 border border-white/15 pointer-events-none"
+            />
+            <div className="relative z-10 flex items-center justify-center">
+              <ElementGlyph element={player.element} size={22} />
+            </div>
           </div>
 
-          {/* Energy Bar */}
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 h-2 bg-[#161b26] border border-white/10 overflow-hidden">
+          {/* Sleek Tapered Bars */}
+          <div className="flex-1 min-w-0 flex flex-col gap-1 -ml-1 sm:-ml-2">
+            <div className="flex items-baseline justify-between gap-1.5 pl-1.5 sm:pl-2 pr-1">
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span className="font-display text-[11px] sm:text-[13px] font-semibold tracking-wide text-[#f8fafc] hud-text-shadow truncate">
+                  {player.name}
+                </span>
+                <span
+                  className="hidden lg:inline text-[11px] font-medium hud-text-shadow shrink-0"
+                  style={{ color: playerPalette.secondaryHex }}
+                >
+                  {playerElName}
+                </span>
+              </div>
+              <span className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-[#f1f5f9] hud-text-shadow whitespace-nowrap shrink-0">
+                {player.hp} / {player.maxHp}
+              </span>
+            </div>
+
+            {/* Tapered Jade Health Bar */}
+            <div
+              className="relative h-2.5 sm:h-3 overflow-hidden border"
+              style={{
+                backgroundColor: highContrast ? 'rgba(0,0,0,0.88)' : 'rgba(13,20,30,0.68)',
+                borderColor: highContrast ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)',
+                clipPath: 'polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%)',
+              }}
+            >
               <div
-                className="h-full transition-[width] duration-75"
+                className="absolute inset-y-0 left-0 bg-[#f6ecd4]/70 transition-[width] duration-300"
+                style={{ width: `${playerTrailPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 left-0 transition-[width] duration-100"
                 style={{
-                  width: `${playerEnergyPct}%`,
-                  backgroundColor: playerPalette.glowHex,
+                  width: `${playerHpPct}%`,
+                  background: lowHp
+                    ? 'linear-gradient(90deg, #b91c1c 0%, #ef4444 100%)'
+                    : 'linear-gradient(90deg, #2fa363 0%, #5ee08f 100%)',
                 }}
               />
             </div>
-            <span className="font-mono-num text-[11px] text-[#cbd5e1] w-16 text-right whitespace-nowrap shrink-0">
-              {player.energy} / {player.maxEnergy}
-            </span>
-          </div>
 
-          {(player.isBlocking ||
-            player.isShielded ||
-            player.isStunned ||
-            player.isSlowed ||
-            player.isImprisoned ||
-            hud.playerCounterReady) && (
-            <div className="flex flex-wrap items-center gap-2.5 mt-1.5 text-[11px] font-semibold tracking-wider">
-              {hud.playerCounterReady && (
-                <span className="px-1.5 py-0.5 bg-[#d99b43]/25 border border-[#fbbf24] text-[#fde68a]">
-                  COUNTER READY
-                </span>
-              )}
-              {player.isBlocking && (
-                <span className="flex items-center gap-1 text-[#cbd5e1]">
-                  <Shield size={12} /> GUARDING
-                </span>
-              )}
-              {player.isShielded && (
-                <span className="flex items-center gap-1 text-[#7dd3fc]">
-                  <Sparkles size={12} /> WARD ACTIVE
-                </span>
-              )}
-              {player.isSlowed && (
-                <span className="text-[#38bdf8]">SLOWED</span>
-              )}
-              {player.isImprisoned && (
-                <span className="text-[#67e8f9]">ICE PRISON</span>
-              )}
-              {player.isStunned && (
-                <span className="flex items-center gap-1 text-[#fca5a5]">
-                  <Zap size={12} /> STUNNED
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Top-Center Round Indicator, Match Timer & Utility Controls */}
-        <div className="flex flex-col items-center gap-1.5 shrink-0">
-          <div className="flex flex-col items-center bg-[#0a0d14]/92 border border-[#d99b43]/40 px-5 py-1.5">
-            <span className="font-display text-[10px] tracking-[0.22em] text-[#d99b43] uppercase">
-              {hud.mode === 'training'
-                ? 'PRACTICE ARENA'
-                : `${hud.modeLabel.toUpperCase()} · R${hud.currentRound}`}
-            </span>
-            <span className="font-mono-num text-xl md:text-2xl font-bold tracking-wider text-[#f7e1b5] hud-text-shadow leading-tight">
-              {hud.mode === 'training' ? 'TRAINING' : formatTimer(hud.matchTimeRemaining)}
-            </span>
-            {(hud.modeProgressText || hud.modeObjective) && hud.mode !== 'training' && (
-              <span className="text-[10px] text-[#cbd5e1] mt-0.5 tracking-wide">
-                {hud.modeProgressText ?? hud.modeObjective}
-              </span>
-            )}
-          </div>
-
-          {hud.online && (
-            <div
-              data-testid="online-net-badge"
-              className="flex items-center gap-1.5 px-2.5 py-0.5 bg-[#0a0d14]/92 border border-white/15 text-[11px] font-mono-num"
-            >
-              {hud.online.connectionStatus === 'connected' || hud.online.connectionStatus === 'unstable' ? (
-                <Wifi
-                  size={12}
-                  style={{
-                    color: hud.online.connectionStatus === 'connected' ? '#4ade80' : '#fbbf24',
-                  }}
-                />
-              ) : (
-                <WifiOff size={12} style={{ color: '#f87171' }} />
-              )}
-              <span
+            {/* Slim Cyan Energy Bar */}
+            <div className="flex items-center gap-2 pr-3 sm:pr-6">
+              <div
+                className="relative flex-1 h-1.5 sm:h-[7px] overflow-hidden border"
                 style={{
-                  color:
-                    hud.online.connectionStatus === 'connected'
-                      ? '#4ade80'
-                      : hud.online.connectionStatus === 'unstable' ||
-                          hud.online.connectionStatus === 'reconnecting'
-                        ? '#fbbf24'
-                        : '#fca5a5',
+                  backgroundColor: highContrast ? 'rgba(0,0,0,0.86)' : 'rgba(13,20,30,0.62)',
+                  borderColor: highContrast ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.22)',
+                  clipPath: 'polygon(0 0, 100% 0, calc(100% - 6px) 100%, 0 100%)',
                 }}
               >
-                {hud.online.connectionStatus === 'connected'
-                  ? 'LIVE'
-                  : hud.online.connectionStatus.toUpperCase()}
+                <div
+                  className="h-full transition-[width] duration-75"
+                  style={{
+                    width: `${playerEnergyPct}%`,
+                    background: 'linear-gradient(90deg, #0284c7 0%, #67e8f9 100%)',
+                  }}
+                />
+              </div>
+              <span className="hidden sm:inline font-mono-num text-[10px] text-[#e2e8f0] hud-text-shadow whitespace-nowrap shrink-0">
+                {player.energy}/{player.maxEnergy}
               </span>
-              <span className="text-[#64748b]">·</span>
-              <span data-testid="online-hud-ping" className="text-[#f7e1b5]">
-                {hud.online.pingMs !== null ? `${hud.online.pingMs} ms` : '-- ms'}
-              </span>
-              {typeof hud.online.jitterMs === 'number' && hud.online.pingMs !== null && (
-                <span className="text-[#94a3b8] text-[10px]">
-                  ±{hud.online.jitterMs}ms
-                </span>
-              )}
             </div>
-          )}
 
-          <div className="flex items-center gap-2 pointer-events-auto">
+            {(player.isBlocking ||
+              player.isShielded ||
+              player.isStunned ||
+              player.isSlowed ||
+              player.isImprisoned ||
+              hud.playerCounterReady) && (
+              <div className="flex flex-wrap items-center gap-1.5 pl-1.5 text-[10px] font-semibold tracking-wider hud-text-shadow">
+                {hud.playerCounterReady && (
+                  <span className="px-1.5 py-0.5 bg-[#1a2230]/80 border border-[#f5c878]/75 text-[#fde68a]">
+                    {t.hud.counterReady}
+                  </span>
+                )}
+                {player.isBlocking && (
+                  <span className="flex items-center gap-1 text-[#f1f5f9]">
+                    <Shield size={11} /> {t.hud.blocking}
+                  </span>
+                )}
+                {player.isShielded && (
+                  <span className="flex items-center gap-1 text-[#bae6fd]">
+                    <Sparkles size={11} /> {t.hud.shielded}
+                  </span>
+                )}
+                {player.isSlowed && <span className="text-[#7dd3fc]">{t.hud.slowed}</span>}
+                {player.isImprisoned && <span className="text-[#a5f3fc]">{t.hud.imprisoned}</span>}
+                {player.isStunned && (
+                  <span className="flex items-center gap-1 text-[#fecaca]">
+                    <Zap size={11} /> {t.hud.stunned}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Center Translucent Diamond Match Badge & Subtle Controls */}
+        <div className="flex flex-col items-center gap-2 shrink-0 pt-0.5">
+          <div className="relative flex items-center justify-center w-[86px] h-[62px] sm:w-[112px] sm:h-[78px]">
+            {/* Rotated Translucent Diamond Backing */}
+            <div
+              className="absolute w-[60px] h-[60px] sm:w-[76px] sm:h-[76px] rotate-45 border"
+              style={{
+                backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(15,23,36,0.74)',
+                borderColor: highContrast ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.38)',
+                boxShadow: '0 4px 18px rgba(0,0,0,0.32)',
+              }}
+            />
+            <div className="relative z-10 flex flex-col items-center justify-center text-center leading-tight">
+              <span
+                className={`font-mono-num font-semibold text-white hud-text-shadow whitespace-nowrap ${
+                  hud.mode === 'training'
+                    ? 'text-[10px] sm:text-[13px] tracking-[0.12em]'
+                    : 'text-sm sm:text-[22px] tracking-wider'
+                }`}
+              >
+                {hud.mode === 'training' ? t.hud.trainingTitle : formatTimer(hud.matchTimeRemaining)}
+              </span>
+              <span className="font-display text-[7px] sm:text-[9px] tracking-[0.14em] text-[#e2e8f0] uppercase hud-text-shadow whitespace-nowrap mt-0.5">
+                {hud.mode === 'training'
+                  ? t.hud.practiceArena
+                  : `${t.hud.roundShort}${hud.currentRound}`}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
-              aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
+              aria-label={muted ? t.hud.unmute : t.hud.mute}
               onClick={(e) => {
                 e.currentTarget.blur();
                 onToggleMute();
               }}
-              className="w-9 h-9 flex items-center justify-center bg-[#0a0d14]/90 hover:bg-[#171d29] border border-white/15 text-[#cbd5e1] cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center bg-[#101824]/58 hover:bg-[#1b293b]/80 border border-white/25 text-[#f1f5f9] cursor-pointer transition-colors"
             >
-              {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+              {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
             </button>
             <button
               type="button"
               tabIndex={-1}
-              aria-label="Pause Match"
+              aria-label={t.hud.pause}
+              data-testid="hud-pause-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
                 onPause();
               }}
-              className="px-3 h-9 flex items-center gap-1.5 bg-[#0a0d14]/90 hover:bg-[#171d29] border border-white/15 text-xs font-semibold text-[#f3f0ea] cursor-pointer"
+              className="w-7 h-7 sm:w-auto sm:px-2.5 sm:h-8 rounded-full flex items-center justify-center gap-1.5 bg-[#101824]/58 hover:bg-[#1b293b]/80 border border-white/25 text-[11px] font-medium text-[#f8fafc] cursor-pointer transition-colors"
             >
-              <Pause size={14} />
-              <span>Pause</span>
+              <Pause size={12} />
+              <span className="hidden sm:inline">{t.hud.pause}</span>
             </button>
           </div>
+          {hud.modeProgressText && hud.mode !== 'training' && (
+            <span className="hidden sm:block text-[10px] text-[#f1f5f9] hud-text-shadow tracking-wide">
+              {hud.modeProgressText}
+            </span>
+          )}
         </div>
 
         {/* Opponent Cluster */}
-        <div className="w-full max-w-[355px] bg-[#0a0d14]/90 border border-white/15 p-3">
-          <div className="flex items-center justify-between gap-2 mb-1.5">
-            <span className="font-mono-num text-xs font-bold text-[#f3f0ea] whitespace-nowrap shrink-0">
-              {opponent.hp} / {opponent.maxHp}
-            </span>
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-xs font-medium" style={{ color: oppPalette.secondaryHex }}>
-                {oppPalette.name}
+        <div className="flex-1 min-w-0 max-w-[380px] flex items-center gap-2 sm:gap-3 pt-0.5 sm:pt-1">
+          {/* Sleek Tapered Bars (Right-Aligned) */}
+          <div className="flex-1 min-w-0 flex flex-col gap-1 -mr-1 sm:-mr-2">
+            <div className="flex items-baseline justify-between gap-1.5 pl-1 pr-1.5 sm:pr-2">
+              <span className="font-mono-num text-[10px] sm:text-[11px] font-semibold text-[#f1f5f9] hud-text-shadow whitespace-nowrap shrink-0">
+                {opponent.hp} / {opponent.maxHp}
               </span>
-              <span className="font-display text-sm font-bold text-[#f3f0ea] truncate">
-                {opponent.name}
-              </span>
-              <ElementGlyph element={opponent.element} size={20} />
+              <div className="flex items-baseline gap-1.5 min-w-0">
+                <span
+                  className="hidden lg:inline text-[11px] font-medium hud-text-shadow shrink-0"
+                  style={{ color: oppPalette.secondaryHex }}
+                >
+                  {oppElName}
+                </span>
+                <span className="font-display text-[11px] sm:text-[13px] font-semibold tracking-wide text-[#f8fafc] hud-text-shadow truncate">
+                  {opponent.name}
+                </span>
+              </div>
             </div>
-          </div>
 
-          {/* Health Bar */}
-          <div className="relative h-3.5 bg-[#161b26] border border-white/10 overflow-hidden mb-1.5">
+            {/* Tapered Crimson Health Bar */}
             <div
-              className="absolute inset-y-0 right-0 bg-[#f7e1b5]/70 transition-[width] duration-300"
-              style={{ width: `${oppTrailPct}%` }}
-            />
-            <div
-              className="absolute inset-y-0 right-0 transition-[width] duration-100"
+              className="relative h-2.5 sm:h-3 overflow-hidden border"
               style={{
-                width: `${oppHpPct}%`,
-                backgroundColor: oppPalette.primaryHex,
+                backgroundColor: highContrast ? 'rgba(0,0,0,0.88)' : 'rgba(13,20,30,0.68)',
+                borderColor: highContrast ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.28)',
+                clipPath: 'polygon(0 0, 100% 0, 100% 100%, 8px 100%)',
               }}
-            />
-          </div>
-
-          {/* Opponent Energy Bar */}
-          <div className="flex items-center gap-2">
-            <span className="font-mono-num text-[11px] text-[#cbd5e1] w-16 whitespace-nowrap shrink-0">
-              {opponent.energy} / {opponent.maxEnergy}
-            </span>
-            <div className="relative flex-1 h-2 bg-[#161b26] border border-white/10 overflow-hidden">
+            >
               <div
-                className="h-full ml-auto transition-[width] duration-75"
+                className="absolute inset-y-0 right-0 bg-[#f6ecd4]/70 transition-[width] duration-300"
+                style={{ width: `${oppTrailPct}%` }}
+              />
+              <div
+                className="absolute inset-y-0 right-0 transition-[width] duration-100"
                 style={{
-                  width: `${oppEnergyPct}%`,
-                  backgroundColor: oppPalette.glowHex,
+                  width: `${oppHpPct}%`,
+                  background: 'linear-gradient(270deg, #b91c2e 0%, #ef4454 100%)',
                 }}
               />
             </div>
+
+            {/* Slim Cyan Energy Bar */}
+            <div className="flex items-center justify-end gap-2 pl-3 sm:pl-6">
+              <span className="hidden sm:inline font-mono-num text-[10px] text-[#e2e8f0] hud-text-shadow whitespace-nowrap shrink-0">
+                {opponent.energy}/{opponent.maxEnergy}
+              </span>
+              <div
+                className="relative flex-1 h-1.5 sm:h-[7px] overflow-hidden border"
+                style={{
+                  backgroundColor: highContrast ? 'rgba(0,0,0,0.86)' : 'rgba(13,20,30,0.62)',
+                  borderColor: highContrast ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.22)',
+                  clipPath: 'polygon(0 0, 100% 0, 100% 100%, 6px 100%)',
+                }}
+              >
+                <div
+                  className="h-full ml-auto transition-[width] duration-75"
+                  style={{
+                    width: `${oppEnergyPct}%`,
+                    background: 'linear-gradient(270deg, #0284c7 0%, #67e8f9 100%)',
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center justify-between pr-1.5 text-[10px] text-[#e2e8f0] hud-text-shadow">
+              <span>{oppStateText}</span>
+              <span className="font-mono-num uppercase tracking-wider opacity-85">
+                {actionStateText(opponent.actionState)}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between mt-1.5 text-[11px] text-[#9aa4b4]">
-            <span>
-              {opponent.isStunned
-                ? 'STUNNED'
-                : opponent.isImprisoned
-                  ? 'ICE PRISON'
-                  : opponent.isSlowed
-                    ? 'SLOWED'
-                    : opponent.isBlocking
-                      ? 'GUARDING'
-                      : opponent.isShielded
-                        ? 'WARDED'
-                        : 'COMBAT READY'}
-            </span>
-            <span className="font-mono-num text-[10px] uppercase tracking-wider">
-              {opponent.actionState.replace('_', ' ')}
-            </span>
+          {/* Rotated Diamond Portrait Frame */}
+          <div className="relative w-10 h-10 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center">
+            <div
+              className="absolute inset-0 rotate-45 border transition-colors"
+              style={{
+                backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(16,24,36,0.72)',
+                borderColor: highContrast ? '#ffffff' : 'rgba(232,226,214,0.58)',
+                boxShadow: `inset 0 0 12px ${oppPalette.primaryHex}44, 0 2px 10px rgba(0,0,0,0.35)`,
+              }}
+            />
+            <div
+              className="absolute inset-[3px] rotate-45 border border-white/15 pointer-events-none"
+            />
+            <div className="relative z-10 flex items-center justify-center">
+              <ElementGlyph element={opponent.element} size={22} />
+            </div>
           </div>
         </div>
       </div>
 
-      {/* PROTOTYPE 0.5 FEEDBACK BANNER & ACTIVE ELEMENTAL INTERACTIONS */}
+      {/* FEEDBACK BANNER & ACTIVE ELEMENTAL INTERACTIONS */}
       {(hud.feedbackBanner || hud.activeInteractions.length > 0) && (
         <div className="fixed top-24 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none z-20">
           {hud.feedbackBanner && (
             <div
               data-testid="hud-feedback-banner"
-              className="px-4 py-1.5 border font-display text-xs font-bold tracking-[0.18em] uppercase hud-text-shadow"
+              className="px-4 py-1.5 border font-display text-xs font-bold tracking-[0.16em] uppercase hud-text-shadow"
               style={{
                 backgroundColor:
                   hud.feedbackBanner.tone === 'warn'
@@ -468,33 +581,32 @@ export function GameHUD({
       {(hud.comboCount > 0 || hud.comboStage > 0 || finisherBanner || hud.comboRouteLabel) && (
         <div
           data-testid="combo-hud"
-          className="fixed left-6 md:left-8 top-36 bg-[#0a0d14]/90 border border-[#d99b43]/40 px-4 py-2.5 flex flex-col gap-1.5"
+          className={`fixed left-3 sm:left-6 md:left-8 top-28 sm:top-36 border px-3 sm:px-4 py-2 flex flex-col gap-1 ${panelCls}`}
         >
           <div className="flex items-baseline gap-2">
             {hud.comboCount > 0 && (
               <span
-                className="font-mono-num text-2xl font-bold leading-none"
+                className="font-mono-num text-xl sm:text-2xl font-bold leading-none"
                 style={{ color: playerPalette.secondaryHex }}
               >
                 {hud.comboCount}x
               </span>
             )}
-            <span className="font-display text-xs font-bold tracking-widest text-[#f7e1b5] uppercase">
+            <span className="font-display text-[11px] sm:text-xs font-bold tracking-widest text-[#f7e1b5] uppercase">
               {finisherBanner
                 ? `${finisherBanner}!`
                 : hud.comboRouteLabel
                   ? hud.comboRouteLabel
-                  : 'COMBO CHAIN'}
+                  : t.hud.comboChain}
             </span>
           </div>
-          {/* 3-Stage Chain Pips: Light -> Light -> Heavy Finish */}
           <div className="flex items-center gap-1.5">
             {[1, 2, 3].map((stageNum) => {
               const filled = hud.comboStage >= stageNum || Boolean(finisherBanner);
               return (
                 <div
                   key={stageNum}
-                  className="h-1.5 w-7 transition-colors duration-100"
+                  className="h-1.5 w-6 sm:w-7 transition-colors duration-100"
                   style={{
                     backgroundColor: filled
                       ? stageNum === 3
@@ -513,11 +625,15 @@ export function GameHUD({
       {hud.mode === 'training' && (
         <div
           data-testid="training-toolbar"
-          className={`fixed right-4 md:right-8 top-32 md:top-36 bg-[#0a0d14]/92 border border-[#d99b43]/40 flex flex-col gap-2.5 pointer-events-auto ${
-            trainingPanelOpen ? 'w-72 max-h-[58vh] overflow-y-auto p-3' : 'w-auto px-2.5 py-1.5'
+          className={`fixed right-3 sm:right-6 md:right-8 top-28 sm:top-36 bg-[#0a0d14]/92 border border-[#d99b43]/40 flex flex-col gap-2 pointer-events-auto ${
+            trainingPanelOpen ? 'w-72 max-h-[56vh] overflow-y-auto ea-scroll p-3' : 'w-auto px-2.5 py-1.5'
           }`}
         >
-          <div className={`flex items-center justify-between gap-2 ${trainingPanelOpen ? 'border-b border-white/10 pb-1.5' : ''}`}>
+          <div
+            className={`flex items-center justify-between gap-2 ${
+              trainingPanelOpen ? 'border-b border-white/10 pb-1.5' : ''
+            }`}
+          >
             <button
               type="button"
               tabIndex={-1}
@@ -528,7 +644,7 @@ export function GameHUD({
               }}
               className="font-display text-[11px] font-bold tracking-widest text-[#d99b43] uppercase cursor-pointer"
             >
-              {trainingPanelOpen ? 'Training Ground ▾' : 'Training ▸'}
+              {trainingPanelOpen ? `${t.hud.trainingPanel} ▾` : `${t.hud.trainingPanelShort} ▸`}
             </button>
             <button
               type="button"
@@ -541,177 +657,195 @@ export function GameHUD({
               className="flex items-center gap-1 px-2 py-1 text-[10px] font-bold text-[#f7e1b5] bg-[#161c28] hover:bg-[#1f2838] border border-[#d99b43]/40 cursor-pointer"
             >
               <RotateCcw size={11} />
-              <span>RESET</span>
+              <span>{t.common.reset}</span>
             </button>
           </div>
 
           {trainingPanelOpen && (
-          <>
-          <div className="grid grid-cols-3 gap-1">
-            {(
-              [
-                { id: 'controls', label: 'Dummy' },
-                { id: 'tutorials', label: 'Tutorials' },
-                { id: 'abilities', label: 'Abilities' },
-              ] as const
-            ).map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                tabIndex={-1}
-                data-testid={`training-tab-${t.id}`}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  setTrainingPanelView(t.id);
-                }}
-                className={`py-1 text-[10px] font-display font-bold border cursor-pointer ${
-                  trainingPanelView === t.id
-                    ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                    : 'bg-[#090c12] text-[#cbd5e1] border-white/10'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {trainingPanelView === 'controls' && (
             <>
-              <div className="grid grid-cols-2 gap-1.5">
-                {DUMMY_MODE_LABELS.map((dm) => {
-                  const active = hud.trainingDummyMode === dm.id;
-                  return (
-                    <button
-                      key={dm.id}
-                      type="button"
-                      tabIndex={-1}
-                      data-testid={`dummy-mode-${dm.id}`}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        onChangeDummyMode(dm.id);
-                      }}
-                      className={`py-1.5 px-2 text-[10px] font-semibold border cursor-pointer ${
-                        active
-                          ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
-                          : 'bg-[#090c12] text-[#cbd5e1] border-white/10 hover:border-white/30'
-                      }`}
-                    >
-                      {dm.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-white/10">
-                <div>
-                  <div className="text-[10px] text-[#9aa4b4] uppercase">Live DPS</div>
-                  <div className="font-mono-num font-bold text-[#f7e1b5]">{hud.trainingDps}</div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-[#9aa4b4] uppercase">Last Hit</div>
-                  <div className="font-mono-num font-bold text-[#7dd3fc]">
-                    {hud.trainingLastHitDamage}
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
-
-          {trainingPanelView === 'tutorials' && (
-            <div className="space-y-2">
-              <div className="flex gap-1">
-                {TRAINING_LESSONS.filter((g) => g.id !== 'abilities').map((group) => (
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'controls', label: t.hud.tabDummy },
+                    { id: 'tutorials', label: t.hud.tabTutorials },
+                    { id: 'abilities', label: t.hud.tabAbilities },
+                  ] as const
+                ).map((tab) => (
                   <button
-                    key={group.id}
+                    key={tab.id}
                     type="button"
                     tabIndex={-1}
-                    onClick={() => setActiveLessonTab(group.id)}
-                    className={`flex-1 py-1 text-[10px] font-bold border cursor-pointer ${
-                      activeLessonTab === group.id
-                        ? 'bg-[#192233] border-[#38bdf8] text-[#7dd3fc]'
-                        : 'bg-[#090c12] border-white/10 text-[#9aa4b4]'
+                    data-testid={`training-tab-${tab.id}`}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setTrainingPanelView(tab.id);
+                    }}
+                    className={`py-1 text-[10px] font-display font-bold border cursor-pointer ${
+                      trainingPanelView === tab.id
+                        ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                        : 'bg-[#090c12] text-[#cbd5e1] border-white/10'
                     }`}
                   >
-                    {group.label}
+                    {tab.label}
                   </button>
                 ))}
               </div>
-              <div className="space-y-1.5">
-                {(
-                  TRAINING_LESSONS.find((g) => g.id === activeLessonTab)?.steps ??
-                  TRAINING_LESSONS[0].steps
-                ).map((step) => (
-                  <div key={step.id} className="bg-[#090c12] border border-white/10 p-2 text-[10px]">
-                    <div className="flex items-center justify-between gap-2 font-bold text-[#f3f0ea]">
-                      <span>{step.title}</span>
-                      <span className="font-mono-num text-[#f7e1b5] bg-[#161c28] px-1.5 py-0.5">
-                        {step.keyBadge}
-                      </span>
-                    </div>
-                    <p className="text-[#9aa4b4] mt-0.5 leading-snug">{step.description}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
-          {trainingPanelView === 'abilities' && (
-            <div className="space-y-1.5">
-              {getTrainingAbilityDetails(player.element).map((ab) => (
-                <div key={ab.slot} className="bg-[#090c12] border border-white/10 p-2 text-[10px] space-y-0.5">
-                  <div className="flex items-center justify-between font-bold text-[#f3f0ea]">
-                    <span>
-                      [{ab.slot}] {ab.name}
-                    </span>
-                    <span className="font-mono-num text-[#fde68a]">{ab.damage} DMG</span>
+              {trainingPanelView === 'controls' && (
+                <>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {dummyModes.map((dm) => {
+                      const active = hud.trainingDummyMode === dm.id;
+                      return (
+                        <button
+                          key={dm.id}
+                          type="button"
+                          tabIndex={-1}
+                          data-testid={`dummy-mode-${dm.id}`}
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            onChangeDummyMode(dm.id);
+                          }}
+                          className={`py-1.5 px-2 text-[10px] font-semibold border cursor-pointer ${
+                            active
+                              ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]'
+                              : 'bg-[#090c12] text-[#cbd5e1] border-white/10 hover:border-white/30'
+                          }`}
+                        >
+                          {dm.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <p className="text-[#9aa4b4] leading-snug">{ab.description}</p>
-                  <div className="flex justify-between font-mono-num text-[#7dd3fc] pt-0.5">
-                    <span>{ab.energyCost} Energy</span>
-                    <span>{ab.cooldownSeconds}s CD</span>
-                    <span>{ab.range}m</span>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] pt-1 border-t border-white/10">
+                    <div>
+                      <div className="text-[10px] text-[#9aa4b4] uppercase">{t.hud.liveDps}</div>
+                      <div className="font-mono-num font-bold text-[#f7e1b5]">{hud.trainingDps}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#9aa4b4] uppercase">{t.hud.lastHit}</div>
+                      <div className="font-mono-num font-bold text-[#7dd3fc]">
+                        {hud.trainingLastHitDamage}
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {trainingPanelView === 'tutorials' && (
+                <div className="space-y-2">
+                  <div className="flex gap-1">
+                    {TRAINING_LESSONS.filter((g) => g.id !== 'abilities').map((group) => (
+                      <button
+                        key={group.id}
+                        type="button"
+                        tabIndex={-1}
+                        onClick={() => setActiveLessonTab(group.id)}
+                        className={`flex-1 py-1 text-[10px] font-bold border cursor-pointer ${
+                          activeLessonTab === group.id
+                            ? 'bg-[#192233] border-[#38bdf8] text-[#7dd3fc]'
+                            : 'bg-[#090c12] border-white/10 text-[#9aa4b4]'
+                        }`}
+                      >
+                        {t.training.tabs[group.id]}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="space-y-1.5">
+                    {(
+                      TRAINING_LESSONS.find((g) => g.id === activeLessonTab)?.steps ??
+                      TRAINING_LESSONS[0].steps
+                    ).map((step) => {
+                      const loc = t.training.steps[step.id];
+                      return (
+                        <div
+                          key={step.id}
+                          className="bg-[#090c12] border border-white/10 p-2 text-[10px]"
+                        >
+                          <div className="flex items-center justify-between gap-2 font-bold text-[#f3f0ea]">
+                            <span>{loc?.title ?? step.title}</span>
+                            <span className="font-mono-num text-[#f7e1b5] bg-[#161c28] px-1.5 py-0.5 shrink-0">
+                              {step.keyBadge}
+                            </span>
+                          </div>
+                          <p className="text-[#9aa4b4] mt-0.5 leading-snug">
+                            {loc?.description ?? step.description}
+                          </p>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-          </>
+              )}
+
+              {trainingPanelView === 'abilities' && (
+                <div className="space-y-1.5">
+                  {getTrainingAbilityDetails(player.element).map((ab) => {
+                    const loc = t.elementRoles[ab.id];
+                    return (
+                      <div
+                        key={ab.slot}
+                        className="bg-[#090c12] border border-white/10 p-2 text-[10px] space-y-0.5"
+                      >
+                        <div className="flex items-center justify-between font-bold text-[#f3f0ea]">
+                          <span>
+                            [{ab.slot}] {loc?.name ?? ab.name}
+                          </span>
+                          <span className="font-mono-num text-[#fde68a]">{ab.damage} DMG</span>
+                        </div>
+                        <p className="text-[#9aa4b4] leading-snug">
+                          {loc?.description ?? ab.description}
+                        </p>
+                        <div className="flex justify-between font-mono-num text-[#7dd3fc] pt-0.5">
+                          <span>
+                            {ab.energyCost} {t.common.energyShort}
+                          </span>
+                          <span>
+                            {ab.cooldownSeconds}
+                            {t.common.secondsShort} {t.common.cooldownShort}
+                          </span>
+                          <span>{ab.range}m</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
 
-      {/* CONDITIONAL AI DEBUG OVERLAY (ONLY VISIBLE WHEN ENABLED IN SETTINGS) */}
+      {/* CONDITIONAL AI DEBUG OVERLAY */}
       {hud.aiDebug && (
         <div
           data-testid="ai-debug-overlay"
-          className="fixed left-6 md:left-8 bottom-28 w-72 bg-[#070a10]/94 border border-[#38bdf8]/55 p-3 text-[11px] font-mono-num text-[#e2e8f0] flex flex-col gap-1"
+          className="fixed left-4 md:left-8 bottom-28 w-72 bg-[#070a10]/94 border border-[#38bdf8]/55 p-3 text-[11px] font-mono-num text-[#e2e8f0] flex flex-col gap-1"
         >
           <div className="font-display text-[10px] font-bold tracking-widest text-[#7dd3fc] uppercase border-b border-white/10 pb-1">
-            AI Behavior Debug
+            {t.hud.aiDebugTitle}
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9aa4b4]">Personality:</span>
-            <span>{AI_PERSONALITIES[hud.aiDebug.personality].name}</span>
+            <span className="text-[#9aa4b4]">{t.hud.aiPersonality}:</span>
+            <span>{t.personalities[hud.aiDebug.personality].name}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9aa4b4]">Tier:</span>
-            <span>{TIER_METADATA[hud.aiDebug.difficulty].label}</span>
+            <span className="text-[#9aa4b4]">{t.hud.aiTier}:</span>
+            <span>{t.tiers[hud.aiDebug.difficulty].label}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9aa4b4]">Intent:</span>
+            <span className="text-[#9aa4b4]">{t.hud.aiIntent}:</span>
             <span className="text-[#fde68a]">{hud.aiDebug.currentIntent}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9aa4b4]">Distance / Pref:</span>
+            <span className="text-[#9aa4b4]">{t.hud.aiDistance}:</span>
             <span>
               {hud.aiDebug.distanceToPlayer.toFixed(1)}m ({hud.aiDebug.preferredRange})
             </span>
           </div>
           <div className="flex justify-between">
-            <span className="text-[#9aa4b4]">Pattern:</span>
+            <span className="text-[#9aa4b4]">{t.hud.aiPattern}:</span>
             <span className="text-[#7dd3fc]">{hud.aiDebug.patternDetected}</span>
-          </div>
-          <div className="text-[10px] text-[#9aa4b4] pt-0.5">
-            {hud.aiDebug.adaptationNote}
           </div>
         </div>
       )}
@@ -720,35 +854,35 @@ export function GameHUD({
       {hud.introActive && (
         <div
           data-testid="prematch-intro-overlay"
-          className="fixed inset-x-0 bottom-36 flex flex-col items-center justify-center gap-3 z-20 pointer-events-auto"
+          className="fixed inset-x-0 bottom-32 sm:bottom-36 flex flex-col items-center justify-center gap-3 z-20 pointer-events-auto px-4"
         >
-          <div className="bg-[#080b11]/92 border border-[#d99b43]/55 px-7 py-4 flex items-center gap-6">
-            <div className="flex items-center gap-2.5">
-              <ElementGlyph element={player.element} size={26} />
+          <div className="bg-[#080b11]/92 border border-[#d99b43]/55 px-5 sm:px-7 py-3.5 flex items-center gap-4 sm:gap-6">
+            <div className="flex items-center gap-2">
+              <ElementGlyph element={player.element} size={24} />
               <div>
-                <div className="font-display text-sm font-bold text-[#f3f0ea]">
+                <div className="font-display text-xs sm:text-sm font-bold text-[#f3f0ea]">
                   {player.name}
                 </div>
                 <div className="text-[11px]" style={{ color: playerPalette.secondaryHex }}>
-                  {playerPalette.name}
+                  {playerElName}
                 </div>
               </div>
             </div>
 
-            <div className="font-display text-lg font-extrabold tracking-[0.2em] text-[#d99b43]">
+            <div className="font-display text-base sm:text-lg font-extrabold tracking-[0.2em] text-[#d99b43]">
               VS
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <div className="text-right">
-                <div className="font-display text-sm font-bold text-[#f3f0ea]">
-                  {AI_PERSONALITIES[hud.aiPersonality].name}
+                <div className="font-display text-xs sm:text-sm font-bold text-[#f3f0ea]">
+                  {t.personalities[hud.aiPersonality].name}
                 </div>
                 <div className="text-[11px]" style={{ color: oppPalette.secondaryHex }}>
-                  {oppPalette.name} · {TIER_METADATA[hud.aiDifficulty].label}
+                  {oppElName} · {t.tiers[hud.aiDifficulty].label}
                 </div>
               </div>
-              <ElementGlyph element={opponent.element} size={26} />
+              <ElementGlyph element={opponent.element} size={24} />
             </div>
           </div>
 
@@ -762,7 +896,8 @@ export function GameHUD({
             }}
             className="px-4 py-1.5 bg-[#0a0d14]/92 hover:bg-[#161c28] border border-[#d99b43]/45 text-xs font-display font-bold tracking-widest text-[#f7e1b5] cursor-pointer"
           >
-            SKIP INTRO (SPACE) · {hud.introTimer.toFixed(1)}s
+            {t.hud.skipIntro} · {hud.introTimer.toFixed(1)}
+            {t.common.secondsShort}
           </button>
         </div>
       )}
@@ -774,8 +909,8 @@ export function GameHUD({
           className="fixed inset-x-0 top-1/3 -translate-y-1/2 flex flex-col items-center justify-center gap-2 pointer-events-none z-20"
         >
           <div className="bg-[#080b11]/92 border border-[#d99b43]/60 px-8 py-4 text-center">
-            <div className="font-display text-xs tracking-[0.26em] text-[#d99b43] uppercase mb-1">
-              Synchronizing Duelists
+            <div className="font-display text-xs tracking-[0.22em] text-[#d99b43] uppercase mb-1">
+              {t.hud.onlineDuel}
             </div>
             <div className="font-mono-num text-5xl font-extrabold text-[#f7e1b5] hud-text-shadow">
               {Math.max(1, Math.ceil(hud.online.countdownSeconds))}
@@ -784,37 +919,100 @@ export function GameHUD({
         </div>
       )}
 
-      {/* ONLINE RECONNECTION / DISCONNECT GRACE BANNER */}
+      {/* ONLINE RECONNECTION BANNER */}
       {hud.online && (hud.online.phase === 'paused_reconnect' || hud.online.reconnectNotice) && (
         <div
           data-testid="online-reconnect-banner"
           className="fixed top-32 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#221316]/95 border border-[#fbbf24]/70 px-5 py-2.5 text-center"
         >
-          <div className="font-display text-xs font-bold tracking-[0.16em] text-[#fde68a] uppercase">
-            {hud.online.reconnectNotice || 'Waiting for Opponent Reconnection'}
+          <div className="font-display text-xs font-bold tracking-[0.14em] text-[#fde68a] uppercase">
+            {hud.online.reconnectNotice || t.hud.opponentReconnecting}
           </div>
           {hud.online.reconnectGraceRemaining > 0 && (
             <div className="font-mono-num text-[11px] text-[#fca5a5] mt-0.5">
-              Grace window: {Math.ceil(hud.online.reconnectGraceRemaining)}s remaining
+              {Math.ceil(hud.online.reconnectGraceRemaining)}
+              {t.common.secondsShort}
             </div>
           )}
         </div>
       )}
 
-      {/* BOTTOM ABILITY DOCK: Hidden when mobile Touch Controls overlay is active */}
+      {/* BOTTOM-LEFT MINIMAL SIGNAL PING INDICATOR (ONLINE) */}
+      {hud.online && (
+        <div
+          data-testid="online-net-badge"
+          title={connLabel}
+          className="fixed left-3 sm:left-6 md:left-8 bottom-3 sm:bottom-4 flex items-end gap-2 pointer-events-none z-10"
+        >
+          <svg
+            width="18"
+            height="14"
+            viewBox="0 0 18 14"
+            aria-hidden="true"
+            className="shrink-0"
+          >
+            {[0, 1, 2, 3].map((idx) => {
+              const barColor =
+                hud.online!.connectionStatus === 'connected'
+                  ? '#4ade80'
+                  : hud.online!.connectionStatus === 'unstable' ||
+                      hud.online!.connectionStatus === 'reconnecting'
+                    ? '#fbbf24'
+                    : '#f87171';
+              const active =
+                hud.online!.connectionStatus === 'connected' ||
+                (hud.online!.connectionStatus === 'unstable' && idx < 3) ||
+                (hud.online!.connectionStatus === 'reconnecting' && idx < 2) ||
+                idx < 1;
+              const h = 4 + idx * 3;
+              return (
+                <rect
+                  key={idx}
+                  x={idx * 4.5}
+                  y={14 - h}
+                  width="3"
+                  height={h}
+                  rx="0.5"
+                  fill={active ? barColor : 'rgba(255,255,255,0.28)'}
+                />
+              );
+            })}
+          </svg>
+          <span
+            data-testid="online-hud-ping"
+            className="font-mono-num text-[11px] sm:text-xs font-medium text-[#f8fafc] hud-text-shadow leading-none"
+          >
+            {hud.online.pingMs !== null ? `${hud.online.pingMs} ms` : '-- ms'}
+          </span>
+        </div>
+      )}
+
+      {/* DESKTOP BOTTOM ABILITY DOCK (4 Diamond-Framed Icons) */}
       {!hideBottomDockForTouch && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-full max-w-2xl px-4">
+        <div
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2.5 px-4"
+          style={
+            effectiveScale !== 1
+              ? {
+                  transform: `translate(-50%, 0) scale(${effectiveScale})`,
+                  transformOrigin: 'bottom center',
+                }
+              : undefined
+          }
+        >
           {player.castingAbilityName && (
             <div
               data-testid="casting-progress-bar"
-              className="w-72 bg-[#0a0d14]/94 border px-3 py-1.5 mb-0.5"
+              className="w-64 bg-[#101824]/78 border px-3 py-1.5"
               style={{ borderColor: playerPalette.glowHex }}
             >
-              <div className="flex items-center justify-between text-[11px] font-display font-bold tracking-wider text-[#f7e1b5] mb-1">
-                <span>CASTING {player.castingAbilityName.toUpperCase()}</span>
+              <div className="flex items-center justify-between text-[10px] font-display font-semibold tracking-wider text-[#f8fafc] mb-1">
+                <span>
+                  {t.hud.castBanner}: {player.castingAbilityName.toUpperCase()}
+                </span>
                 <span className="font-mono-num">{Math.round(player.castingProgress * 100)}%</span>
               </div>
-              <div className="h-1.5 bg-[#161b26] overflow-hidden">
+              <div className="h-1 bg-white/15 overflow-hidden">
                 <div
                   className="h-full transition-[width] duration-75"
                   style={{
@@ -827,7 +1025,7 @@ export function GameHUD({
           )}
 
           {!hud.pointerLocked && (
-            <div className="pointer-events-auto mb-0.5">
+            <div className="pointer-events-auto">
               <button
                 type="button"
                 tabIndex={-1}
@@ -835,15 +1033,16 @@ export function GameHUD({
                   e.currentTarget.blur();
                   onRequestLock();
                 }}
-                className="px-3.5 py-1 bg-[#0a0d14]/92 border border-[#d99b43]/45 text-[11px] font-medium text-[#f7e1b5] hover:bg-[#171d29] cursor-pointer"
+                className="px-3.5 py-1 rounded-full bg-[#101824]/65 border border-white/30 text-[11px] font-medium text-[#f8fafc] hover:bg-[#1a2738]/80 cursor-pointer transition-colors"
               >
-                Click arena to lock camera mouse control · Tab to pause
+                {t.hud.clickToLock}
               </button>
             </div>
           )}
 
-          <div className="grid grid-cols-4 gap-2.5 w-full">
+          <div className="flex items-center justify-center gap-5 sm:gap-7 py-1.5">
             {player.abilities.map((ab) => {
+              const loc = t.elementRoles[ab.id];
               const onCooldown = ab.cooldownRemaining > 0.05;
               const lowEnergy = player.energy < ab.energyCost;
               const ready = !onCooldown && !lowEnergy;
@@ -855,49 +1054,65 @@ export function GameHUD({
               return (
                 <div
                   key={ab.id}
-                  className="relative bg-[#0a0d14]/92 border p-2.5 overflow-hidden"
-                  style={{
-                    borderColor: ready ? playerPalette.primaryHex : 'rgba(255,255,255,0.14)',
-                    opacity: lowEnergy && !onCooldown ? 0.65 : 1,
-                  }}
+                  title={`${loc?.name ?? ab.name} (${ab.energyCost} ${t.common.energyShort})`}
+                  className="flex flex-col items-center gap-2.5"
+                  style={{ opacity: lowEnergy && !onCooldown ? 0.52 : 1 }}
                 >
-                  {onCooldown && (
+                  <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center">
+                    {/* Diamond Frame */}
                     <div
-                      className="absolute inset-x-0 bottom-0 bg-[#040609]/80 pointer-events-none"
-                      style={{ height: `${cdPct}%` }}
-                    />
-                  )}
-
-                  <div className="relative z-10 flex items-center justify-between mb-1.5">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono-num text-xs font-bold px-1.5 py-0.5 bg-[#161c28] text-[#f7e1b5] border border-[#d99b43]/35">
-                        {ab.slot}
-                      </span>
-                      <AbilityIcon abilityId={ab.id} element={player.element} size={18} />
+                      className="absolute inset-1.5 rotate-45 overflow-hidden border transition-colors"
+                      style={{
+                        backgroundColor: highContrast
+                          ? 'rgba(0,0,0,0.92)'
+                          : ready
+                            ? 'rgba(16,24,36,0.72)'
+                            : 'rgba(13,20,30,0.78)',
+                        borderColor: ready
+                          ? highContrast
+                            ? '#ffffff'
+                            : `${playerPalette.secondaryHex}cc`
+                          : 'rgba(255,255,255,0.24)',
+                        boxShadow: ready
+                          ? `0 3px 14px rgba(0,0,0,0.4), inset 0 0 14px ${playerPalette.primaryHex}55`
+                          : '0 2px 10px rgba(0,0,0,0.32)',
+                      }}
+                    >
+                      {onCooldown && (
+                        <div
+                          className="absolute inset-x-0 bottom-0 bg-[#070b12]/78"
+                          style={{ height: `${cdPct}%` }}
+                        />
+                      )}
                     </div>
-                    <span className="font-mono-num text-[11px] text-[#9aa4b4]">
-                      {ab.energyCost} EN
-                    </span>
+
+                    {/* Upright Ability Icon */}
+                    <div
+                      className="relative z-10 flex items-center justify-center"
+                      style={{ opacity: onCooldown ? 0.35 : 1 }}
+                    >
+                      <AbilityIcon abilityId={ab.id} element={player.element} size={24} />
+                    </div>
+
+                    {/* Upright Cooldown Seconds */}
+                    {onCooldown && (
+                      <span className="absolute inset-0 z-20 flex items-center justify-center font-mono-num text-xs sm:text-sm font-bold text-[#f8fafc] hud-text-shadow">
+                        {ab.cooldownRemaining.toFixed(1)}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="relative z-10 text-xs font-semibold text-[#f3f0ea] truncate">
-                    {ab.name}
-                  </div>
-
-                  {onCooldown && (
-                    <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#06080d]/55">
-                      <span className="font-mono-num text-base font-bold text-[#f7e1b5] hud-text-shadow">
-                        {ab.cooldownRemaining.toFixed(1)}s
-                      </span>
-                    </div>
-                  )}
+                  {/* Minimal Keycap Label */}
+                  <span className="font-mono-num text-[11px] font-semibold tracking-wider text-[#f8fafc] hud-text-shadow leading-none">
+                    {ab.slot}
+                  </span>
                 </div>
               );
             })}
           </div>
 
-          <div className="bg-[#080b11]/86 border border-white/10 px-3.5 py-1 text-[11px] text-[#e2e8f0] tracking-wide text-center whitespace-nowrap">
-            LMB Light Combo · Hold LMB / V Heavy · RMB / B Block · Shift Dodge · Q/E/R/F Abilities
+          <div className="text-[10px] sm:text-[11px] text-[#e2e8f0]/90 hud-text-shadow tracking-wide text-center whitespace-nowrap">
+            {t.hud.controlsLine}
           </div>
         </div>
       )}

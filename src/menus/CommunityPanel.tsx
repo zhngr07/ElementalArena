@@ -5,7 +5,8 @@ import type {
   SchoolAnnouncement,
   SchoolTournament,
 } from '../../shared/competitive';
-import { MULTIPLAYER_ARENAS, MULTIPLAYER_ARENA_ORDER, type MultiplayerArenaId } from '../../shared/ArenaConfigs';
+import { MULTIPLAYER_ARENA_ORDER, type MultiplayerArenaId } from '../../shared/ArenaConfigs';
+import { useI18n } from '../i18n/i18n';
 
 interface CommunityPanelProps {
   connected: boolean;
@@ -57,19 +58,17 @@ export function CommunityPanel({
   onBlockPlayer,
   onReportPlayer,
 }: CommunityPanelProps) {
+  const { t } = useI18n();
   const effectiveSchool = schoolTag.trim() || 'OQU School';
 
-  // Tournament creation form
   const [tName, setTName] = useState('');
   const [tArena, setTArena] = useState<MultiplayerArenaId>('elemental_temple');
   const [tMax, setTMax] = useState<4 | 8>(4);
 
-  // Announcement creation form
   const [aTitle, setATitle] = useState('');
   const [aBody, setABody] = useState('');
   const [aCat, setACat] = useState<SchoolAnnouncement['category']>('community');
 
-  // Social / Safety forms
   const [friendInput, setFriendInput] = useState('');
   const [reportAccId, setReportAccId] = useState('');
   const [reportName, setReportName] = useState('');
@@ -77,15 +76,16 @@ export function CommunityPanel({
   const [reportDetails, setReportDetails] = useState('');
 
   return (
-    <div className="bg-[#0d1119] border border-white/10 p-5 flex flex-col gap-5" data-testid="community-panel">
+    <div
+      className="bg-[#0d1119] border border-white/10 p-4 sm:p-5 flex flex-col gap-5"
+      data-testid="community-panel"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div>
           <h2 className="font-display text-sm font-bold tracking-widest text-[#7dd3fc]">
-            {effectiveSchool.toUpperCase()} COMMUNITY HUB
+            {effectiveSchool.toUpperCase()} {t.online.communityTitleSuffix}
           </h2>
-          <p className="text-[11px] text-[#9aa4b4] mt-0.5">
-            Real server-backed foundation for tournaments, announcements, friends, and player safety. No placeholder students are pre-populated.
-          </p>
+          <p className="text-[11px] text-[#9aa4b4] mt-0.5">{t.online.communityNote}</p>
         </div>
         <button
           type="button"
@@ -93,7 +93,7 @@ export function CommunityPanel({
           onClick={onRefresh}
           className="px-3 py-1.5 text-xs bg-[#161c28] hover:bg-[#1f2838] border border-white/15 text-[#cbd5e1] disabled:opacity-45 cursor-pointer"
         >
-          Sync Community
+          {t.online.syncCommunity}
         </button>
       </div>
 
@@ -101,7 +101,7 @@ export function CommunityPanel({
       <div className="space-y-3">
         <div className="flex items-center gap-2 text-xs font-display font-bold tracking-widest text-[#d99b43]">
           <Swords size={15} />
-          <span>TOURNAMENTS</span>
+          <span>{t.online.tournaments}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2 bg-[#090c12] border border-white/10 p-3">
@@ -110,7 +110,7 @@ export function CommunityPanel({
             value={tName}
             onChange={(e) => setTName(e.target.value)}
             maxLength={36}
-            placeholder="Tournament name"
+            placeholder={t.online.tournamentNamePlaceholder}
             className="md:col-span-1 bg-[#121722] border border-white/15 px-2.5 py-2 text-xs text-[#f3f0ea]"
           />
           <select
@@ -120,7 +120,7 @@ export function CommunityPanel({
           >
             {MULTIPLAYER_ARENA_ORDER.map((id) => (
               <option key={id} value={id}>
-                {MULTIPLAYER_ARENAS[id].name}
+                {t.arenas[id].name}
               </option>
             ))}
           </select>
@@ -129,8 +129,8 @@ export function CommunityPanel({
             onChange={(e) => setTMax(Number(e.target.value) as 4 | 8)}
             className="bg-[#121722] border border-white/15 px-2.5 py-2 text-xs text-[#f3f0ea]"
           >
-            <option value={4}>4 Players</option>
-            <option value={8}>8 Players</option>
+            <option value={4}>{t.online.players4}</option>
+            <option value={8}>{t.online.players8}</option>
           </select>
           <button
             type="button"
@@ -146,73 +146,76 @@ export function CommunityPanel({
             }}
             className="bg-[#d99b43] hover:bg-[#eab35e] text-[#0b0d12] font-display text-xs font-bold py-2 disabled:opacity-45 cursor-pointer"
           >
-            CREATE
+            {t.online.create}
           </button>
         </div>
 
         {tournaments.length === 0 ? (
           <div className="p-4 text-xs text-[#9aa4b4] bg-[#090c12] border border-white/10">
-            No tournaments posted yet. Create one above to start registration.
+            {t.online.noTournaments}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {tournaments.map((t) => {
+            {tournaments.map((tr) => {
               const joined = Boolean(
-                localAccountId && t.participants.some((p) => p.accountId === localAccountId),
+                localAccountId && tr.participants.some((p) => p.accountId === localAccountId),
               );
-              const canStart = t.status === 'registration' && t.participants.length >= 2;
+              const canStart = tr.status === 'registration' && tr.participants.length >= 2;
               return (
-                <div key={t.id} className="bg-[#090c12] border border-white/10 p-3.5 space-y-2">
+                <div key={tr.id} className="bg-[#090c12] border border-white/10 p-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="font-display text-xs font-bold text-[#f3f0ea]">{t.name}</div>
+                      <div className="font-display text-xs font-bold text-[#f3f0ea]">{tr.name}</div>
                       <div className="text-[10px] text-[#9aa4b4]">
-                        {t.schoolTag} · {MULTIPLAYER_ARENAS[t.arenaId]?.name ?? t.arenaId} ·{' '}
-                        {t.participants.length}/{t.maxParticipants}
+                        {tr.schoolTag} · {t.arenas[tr.arenaId]?.name ?? tr.arenaId} ·{' '}
+                        {tr.participants.length}/{tr.maxParticipants}
                       </div>
                     </div>
                     <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-[#161c28] border border-white/15 text-[#7dd3fc]">
-                      {t.status}
+                      {tr.status}
                     </span>
                   </div>
-                  {t.winnerAccountId && (
+                  {tr.winnerAccountId && (
                     <div className="text-[11px] text-[#4ade80] font-semibold">
-                      Champion:{' '}
-                      {t.participants.find((p) => p.accountId === t.winnerAccountId)?.displayName ??
-                        t.winnerAccountId}
+                      {t.online.champion}:{' '}
+                      {tr.participants.find((p) => p.accountId === tr.winnerAccountId)?.displayName ??
+                        tr.winnerAccountId}
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2">
-                    {t.status === 'registration' && !joined && (
+                    {tr.status === 'registration' && !joined && (
                       <button
                         type="button"
                         disabled={!connected}
-                        onClick={() => onJoinTournament(t.id)}
+                        onClick={() => onJoinTournament(tr.id)}
                         className="px-3 py-1 text-[11px] font-bold bg-[#38bdf8] text-[#0b0d12] cursor-pointer disabled:opacity-45"
                       >
-                        Join Bracket
+                        {t.online.joinBracket}
                       </button>
                     )}
                     {canStart && (
                       <button
                         type="button"
                         disabled={!connected}
-                        onClick={() => onStartTournament(t.id)}
+                        onClick={() => onStartTournament(tr.id)}
                         className="px-3 py-1 text-[11px] font-bold bg-[#d99b43] text-[#0b0d12] cursor-pointer disabled:opacity-45"
                       >
-                        Start Tournament
+                        {t.online.startTournament}
                       </button>
                     )}
                   </div>
-                  {t.bracket.length > 0 && (
+                  {tr.bracket.length > 0 && (
                     <div className="border-t border-white/10 pt-2 space-y-1">
-                      {t.bracket.map((m) => (
+                      {tr.bracket.map((m) => (
                         <div key={m.id} className="text-[10px] text-[#cbd5e1] flex justify-between">
-                          <span>R{m.round}: {m.playerAName ?? 'TBD'} vs {m.playerBName ?? 'BYE'}</span>
+                          <span>
+                            {t.hud.roundShort}
+                            {m.round}: {m.playerAName ?? 'TBD'} vs {m.playerBName ?? 'BYE'}
+                          </span>
                           <span className="text-[#fde68a]">
                             {m.winnerId
-                              ? `Win: ${m.winnerName ?? (m.winnerId === m.playerAId ? m.playerAName : m.playerBName)}`
-                              : 'Pending'}
+                              ? `${m.winnerName ?? (m.winnerId === m.playerAId ? m.playerAName : m.playerBName)}`
+                              : '—'}
                           </span>
                         </div>
                       ))}
@@ -229,7 +232,7 @@ export function CommunityPanel({
       <div className="space-y-3 pt-2 border-t border-white/10">
         <div className="flex items-center gap-2 text-xs font-display font-bold tracking-widest text-[#7dd3fc]">
           <Megaphone size={15} />
-          <span>ANNOUNCEMENTS</span>
+          <span>{t.online.announcements}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-2 bg-[#090c12] border border-white/10 p-3">
@@ -238,7 +241,7 @@ export function CommunityPanel({
             value={aTitle}
             onChange={(e) => setATitle(e.target.value)}
             maxLength={60}
-            placeholder="Announcement title"
+            placeholder={t.online.announcementTitlePlaceholder}
             className="bg-[#121722] border border-white/15 px-2.5 py-2 text-xs text-[#f3f0ea]"
           />
           <input
@@ -246,7 +249,7 @@ export function CommunityPanel({
             value={aBody}
             onChange={(e) => setABody(e.target.value)}
             maxLength={220}
-            placeholder="Message details..."
+            placeholder={t.online.announcementBodyPlaceholder}
             className="bg-[#121722] border border-white/15 px-2.5 py-2 text-xs text-[#f3f0ea]"
           />
           <select
@@ -254,10 +257,10 @@ export function CommunityPanel({
             onChange={(e) => setACat(e.target.value as SchoolAnnouncement['category'])}
             className="bg-[#121722] border border-white/15 px-2.5 py-2 text-xs text-[#f3f0ea]"
           >
-            <option value="community">Community</option>
-            <option value="tournament">Tournament</option>
-            <option value="update">Update</option>
-            <option value="maintenance">Maintenance</option>
+            <option value="community">{t.online.catCommunity}</option>
+            <option value="tournament">{t.online.catTournament}</option>
+            <option value="update">{t.online.catUpdate}</option>
+            <option value="maintenance">{t.online.catMaintenance}</option>
           </select>
           <button
             type="button"
@@ -274,16 +277,16 @@ export function CommunityPanel({
             }}
             className="bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#0b0d12] font-display text-xs font-bold py-2 disabled:opacity-45 cursor-pointer"
           >
-            POST
+            {t.online.post}
           </button>
         </div>
 
         {announcements.length === 0 ? (
           <div className="p-3 text-xs text-[#9aa4b4] bg-[#090c12] border border-white/10">
-            No announcements posted yet.
+            {t.online.noAnnouncements}
           </div>
         ) : (
-          <div className="space-y-2 max-h-48 overflow-y-auto">
+          <div className="space-y-2 max-h-48 overflow-y-auto ea-scroll">
             {announcements.map((a) => (
               <div key={a.id} className="bg-[#090c12] border border-white/10 p-3">
                 <div className="flex items-center justify-between gap-2 text-xs">
@@ -300,19 +303,21 @@ export function CommunityPanel({
         )}
       </div>
 
-      {/* Friends & Safety (Report / Block) */}
+      {/* Friends & Safety */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/10">
         <div className="space-y-2 bg-[#090c12] border border-white/10 p-3.5">
           <div className="flex items-center gap-1.5 text-xs font-display font-bold text-[#cbd5e1]">
             <UserPlus size={14} className="text-[#4ade80]" />
-            <span>FRIENDS ({friends.length})</span>
+            <span>
+              {t.online.friends} ({friends.length})
+            </span>
           </div>
           <div className="flex gap-2">
             <input
               type="text"
               value={friendInput}
               onChange={(e) => setFriendInput(e.target.value)}
-              placeholder="Paste friend Account ID"
+              placeholder={t.online.friendIdPlaceholder}
               className="flex-1 bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea]"
             />
             <button
@@ -324,13 +329,16 @@ export function CommunityPanel({
               }}
               className="px-3 py-1.5 text-xs font-bold bg-[#161c28] hover:bg-[#1f2838] border border-white/15 text-[#f3f0ea] disabled:opacity-45 cursor-pointer"
             >
-              Add
+              {t.online.add}
             </button>
           </div>
           {friends.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1">
               {friends.map((id) => (
-                <span key={id} className="text-[10px] font-mono-num px-2 py-0.5 bg-[#121722] border border-white/10 text-[#cbd5e1]">
+                <span
+                  key={id}
+                  className="text-[10px] font-mono-num px-2 py-0.5 bg-[#121722] border border-white/10 text-[#cbd5e1]"
+                >
                   {id}
                 </span>
               ))}
@@ -341,21 +349,23 @@ export function CommunityPanel({
         <div className="space-y-2 bg-[#090c12] border border-white/10 p-3.5">
           <div className="flex items-center gap-1.5 text-xs font-display font-bold text-[#fca5a5]">
             <ShieldAlert size={14} />
-            <span>REPORT / BLOCK PLAYER ({blockedIds.length} blocked)</span>
+            <span>
+              {t.online.reportBlock} ({t.online.blockedCount}: {blockedIds.length})
+            </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input
               type="text"
               value={reportAccId}
               onChange={(e) => setReportAccId(e.target.value)}
-              placeholder="Account ID"
+              placeholder={t.online.accountId}
               className="bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea]"
             />
             <input
               type="text"
               value={reportName}
               onChange={(e) => setReportName(e.target.value)}
-              placeholder="Display name"
+              placeholder={t.online.displayName}
               className="bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea]"
             />
           </div>
@@ -365,17 +375,17 @@ export function CommunityPanel({
               onChange={(e) => setReportReason(e.target.value as PlayerReportRecord['reason'])}
               className="bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea]"
             >
-              <option value="harassment">Harassment</option>
-              <option value="cheating">Cheating</option>
-              <option value="griefing">Griefing</option>
-              <option value="name">Inappropriate Name</option>
-              <option value="other">Other</option>
+              <option value="harassment">{t.online.reasonHarassment}</option>
+              <option value="cheating">{t.online.reasonCheating}</option>
+              <option value="griefing">{t.online.reasonGriefing}</option>
+              <option value="name">{t.online.reasonName}</option>
+              <option value="other">{t.online.reasonOther}</option>
             </select>
             <input
               type="text"
               value={reportDetails}
               onChange={(e) => setReportDetails(e.target.value)}
-              placeholder="Brief reason"
+              placeholder={t.online.briefReason}
               className="bg-[#121722] border border-white/15 px-2.5 py-1.5 text-xs text-[#f3f0ea]"
             />
           </div>
@@ -394,7 +404,7 @@ export function CommunityPanel({
               }}
               className="flex-1 py-1.5 text-xs font-bold bg-[#38161a] border border-red-400/40 text-[#fca5a5] disabled:opacity-45 cursor-pointer"
             >
-              Submit Report
+              {t.online.submitReport}
             </button>
             <button
               type="button"
@@ -405,7 +415,7 @@ export function CommunityPanel({
               }}
               className="px-4 py-1.5 text-xs font-bold bg-[#161c28] border border-white/15 text-[#cbd5e1] disabled:opacity-45 cursor-pointer"
             >
-              Block
+              {t.online.block}
             </button>
           </div>
         </div>

@@ -29,31 +29,33 @@ export class ArenaPropSystem {
   constructor(assets: AssetFactory, isSoftwareGl: boolean) {
     const stoneMat = assets.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: '#474f5c',
+        color: '#6b727d',
         roughness: 0.88,
-        metalness: 0.08,
+        metalness: 0.06,
         flatShading: true,
       }),
     );
     const urnMat = assets.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: '#6b4c35',
-        roughness: 0.68,
-        metalness: 0.16,
+        color: '#a87d56',
+        roughness: 0.64,
+        metalness: 0.14,
       }),
     );
     const bronzeBandMat = assets.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: '#b8833e',
-        roughness: 0.35,
-        metalness: 0.8,
+        color: '#c9a35b',
+        roughness: 0.34,
+        metalness: 0.82,
       }),
     );
 
     const boulderGeo = assets.trackGeometry(new THREE.DodecahedronGeometry(0.95, 0));
     const shardGeo = assets.trackGeometry(new THREE.ConeGeometry(0.42, 1.55, 6));
-    const urnBodyGeo = assets.trackGeometry(new THREE.CylinderGeometry(0.48, 0.36, 1.15, 10));
-    const urnRimGeo = assets.trackGeometry(new THREE.TorusGeometry(0.44, 0.06, 6, 12));
+    const urnFootGeo = assets.trackGeometry(new THREE.CylinderGeometry(0.32, 0.42, 0.22, 10));
+    const urnBodyGeo = assets.trackGeometry(new THREE.SphereGeometry(0.48, 12, 10));
+    const urnNeckGeo = assets.trackGeometry(new THREE.CylinderGeometry(0.32, 0.24, 0.34, 10));
+    const urnRimGeo = assets.trackGeometry(new THREE.TorusGeometry(0.33, 0.055, 6, 14));
     urnRimGeo.rotateX(Math.PI / 2);
 
     for (const spec of INITIAL_PROPS) {
@@ -86,9 +88,9 @@ export class ArenaPropSystem {
           new THREE.MeshStandardMaterial({
             color: elColor,
             emissive: elColor,
-            emissiveIntensity: 0.45,
+            emissiveIntensity: 0.42,
             roughness: 0.2,
-            metalness: 0.3,
+            metalness: 0.28,
             flatShading: true,
           }),
         );
@@ -106,14 +108,28 @@ export class ArenaPropSystem {
         c2.scale.set(0.6, 0.65, 0.6);
         g.add(plinth, c1, c2);
       } else {
+        const foot = new THREE.Mesh(urnFootGeo, stoneMat);
+        foot.position.y = 0.11;
+        foot.castShadow = !isSoftwareGl;
+        foot.receiveShadow = true;
+
         const body = new THREE.Mesh(urnBodyGeo, urnMat);
-        body.position.y = 0.65;
+        body.position.y = 0.64;
+        body.scale.set(0.95, 1.12, 0.95);
         body.castShadow = !isSoftwareGl;
         body.receiveShadow = true;
 
-        const band = new THREE.Mesh(urnRimGeo, bronzeBandMat);
-        band.position.y = 1.05;
-        g.add(body, band);
+        const midBand = new THREE.Mesh(urnRimGeo, bronzeBandMat);
+        midBand.position.y = 0.68;
+        midBand.scale.setScalar(1.36);
+
+        const neck = new THREE.Mesh(urnNeckGeo, urnMat);
+        neck.position.y = 1.16;
+        neck.castShadow = !isSoftwareGl;
+
+        const rim = new THREE.Mesh(urnRimGeo, bronzeBandMat);
+        rim.position.y = 1.32;
+        g.add(foot, body, midBand, neck, rim);
       }
 
       this.group.add(g);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw, Trophy } from 'lucide-react';
 import type { LeaderboardEntry } from '../../shared/competitive';
+import { useI18n } from '../i18n/i18n';
 import { ElementGlyph } from '../UI/ElementGlyph';
 
 interface LeaderboardPanelProps {
@@ -20,21 +21,26 @@ export function LeaderboardPanel({
   connected,
   onRefresh,
 }: LeaderboardPanelProps) {
+  const { t } = useI18n();
   const [scope, setScope] = useState<'global' | 'school'>('global');
   const activeTag = schoolTag || 'OQU School';
   const rows = scope === 'global' ? globalEntries : schoolEntries;
 
   return (
-    <div className="bg-[#0d1119] border border-white/10 p-5 flex flex-col gap-4" data-testid="leaderboard-panel">
+    <div
+      className="bg-[#0d1119] border border-white/10 p-4 sm:p-5 flex flex-col gap-4"
+      data-testid="leaderboard-panel"
+    >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div>
           <h2 className="font-display text-sm font-bold tracking-widest text-[#d99b43] flex items-center gap-2">
             <Trophy size={16} />
-            <span>{scope === 'global' ? 'GLOBAL LEADERBOARD' : `${activeTag.toUpperCase()} RANKINGS`}</span>
+            <span>
+              {scope === 'global'
+                ? t.online.globalBoard
+                : `${activeTag.toUpperCase()} ${t.online.schoolBoardSuffix}`}
+            </span>
           </h2>
-          <p className="text-[11px] text-[#9aa4b4] mt-0.5">
-            Live server-verified ranked standings. No fabricated players are shown.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -46,7 +52,7 @@ export function LeaderboardPanel({
                 : 'bg-[#090c12] text-[#cbd5e1] border-white/15'
             }`}
           >
-            Global
+            {t.online.globalBoard}
           </button>
           <button
             type="button"
@@ -67,7 +73,7 @@ export function LeaderboardPanel({
             disabled={!connected}
             onClick={() => onRefresh(activeTag)}
             className="px-2.5 py-1.5 text-xs bg-[#161c28] hover:bg-[#1f2838] border border-white/15 text-[#cbd5e1] disabled:opacity-45 cursor-pointer flex items-center gap-1"
-            title="Refresh standings"
+            title={t.online.syncCommunity}
           >
             <RefreshCw size={13} />
           </button>
@@ -75,27 +81,23 @@ export function LeaderboardPanel({
       </div>
 
       {rows.length === 0 ? (
-        <div className="py-10 text-center border border-white/10 bg-[#090c12]">
+        <div className="py-10 text-center border border-white/10 bg-[#090c12] px-4">
           <p className="text-sm text-[#cbd5e1] font-medium">
-            {connected
-              ? 'No ranked matches recorded yet.'
-              : 'Connect to the multiplayer server to view live standings.'}
+            {connected ? t.online.noRankings : t.online.connectForRankings}
           </p>
-          <p className="text-xs text-[#9aa4b4] mt-1">
-            Complete a Ranked 1v1 duel to claim the first verified spot on the ladder.
-          </p>
+          <p className="text-xs text-[#9aa4b4] mt-1">{t.online.rankClaimHint}</p>
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto ea-scroll">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr className="border-b border-white/10 text-[#9aa4b4] font-display text-[10px] tracking-wider uppercase">
-                <th className="py-2 pr-3">#</th>
-                <th className="py-2 pr-3">Duelist</th>
-                <th className="py-2 pr-3">Rank</th>
-                <th className="py-2 pr-3 text-right">MMR</th>
-                <th className="py-2 pr-3 text-right">W-L</th>
-                <th className="py-2 text-right">Win %</th>
+                <th className="py-2 pr-3">{t.online.colRank}</th>
+                <th className="py-2 pr-3">{t.online.colDuelist}</th>
+                <th className="py-2 pr-3">{t.online.colTier}</th>
+                <th className="py-2 pr-3 text-right">{t.online.colMmr}</th>
+                <th className="py-2 pr-3 text-right">{t.online.colWL}</th>
+                <th className="py-2 text-right">{t.online.colWinPct}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
@@ -114,15 +116,19 @@ export function LeaderboardPanel({
                         <ElementGlyph element={entry.preferredElement} size={18} />
                         <div>
                           <div className="font-semibold text-[#f3f0ea]">
-                            {entry.displayName} {isSelf ? '(You)' : ''}
+                            {entry.displayName} {isSelf ? `(${t.common.you})` : ''}
                           </div>
                           {entry.schoolAffiliation && (
-                            <div className="text-[10px] text-[#7dd3fc]">{entry.schoolAffiliation}</div>
+                            <div className="text-[10px] text-[#7dd3fc]">
+                              {entry.schoolAffiliation}
+                            </div>
                           )}
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 pr-3 text-[#cbd5e1]">{entry.tierLabel}</td>
+                    <td className="py-2.5 pr-3 text-[#cbd5e1]">
+                      {t.rankTiers[entry.tierLabel] ?? entry.tierLabel}
+                    </td>
                     <td className="py-2.5 pr-3 text-right font-mono-num font-bold text-[#f7e1b5]">
                       {entry.mmr}
                     </td>

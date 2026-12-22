@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Award, ShieldAlert } from 'lucide-react';
 import type { OnlineMatchResultPayload } from '../../shared/multiplayerProtocol';
 import type { PlayerReportRecord } from '../../shared/competitive';
-import { MULTIPLAYER_ARENAS } from '../../shared/ArenaConfigs';
 import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
+import { useI18n } from '../i18n/i18n';
 import { ElementGlyph } from '../UI/ElementGlyph';
 
 interface OnlineMatchResultsModalProps {
@@ -32,46 +32,50 @@ export function OnlineMatchResultsModal({
   onReportOpponent,
   onBlockOpponent,
 }: OnlineMatchResultsModalProps) {
+  const { t } = useI18n();
   const [safetyActionMsg, setSafetyActionMsg] = useState<string | null>(null);
   const isDraw = result.winnerId === null;
   const didWin = result.winnerId === localPlayerId;
   const myVoted = rematchVotes.includes(localPlayerId);
-  const arenaName = MULTIPLAYER_ARENAS[result.arenaId]?.name ?? 'Elemental Arena';
+  const arenaName = t.arenas[result.arenaId]?.name ?? result.arenaId;
   const opponent = result.players.find((p) => p.playerId !== localPlayerId);
   const myReward = result.rankedRewards?.[localPlayerId];
   const queueLabel =
     result.queueMode === 'ranked'
-      ? 'Ranked 1v1'
+      ? t.online.results.queueRanked
       : result.queueMode === 'private'
-        ? 'Private Duel'
-        : 'Casual 1v1';
+        ? t.online.results.queuePrivate
+        : t.online.results.queueCasual;
 
   const reasonLabel =
     result.reason === 'ko'
-      ? 'Knockout Victory'
+      ? didWin
+        ? t.gameOver.reasons.ko_win
+        : t.gameOver.reasons.ko_loss
       : result.reason === 'timeout'
-        ? 'Time Expired — Health Decision'
+        ? t.gameOver.reasons.timeout
         : result.reason === 'forfeit'
-          ? 'Opponent Left Match'
-          : 'Opponent Disconnect Timeout';
+          ? t.gameOver.reasons.forfeit
+          : t.gameOver.reasons.disconnect_timeout;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-[#06090f]/88">
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-6 bg-[#06090f]/88 ea-fade-in">
       <div
         role="dialog"
         aria-modal="true"
         data-testid="online-results-modal"
-        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[#0d1119] border border-[#d99b43]/45 p-6 flex flex-col gap-5"
+        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto ea-scroll bg-[#0d1119] border border-[#d99b43]/45 p-5 sm:p-6 flex flex-col gap-5"
       >
         <div className="text-center border-b border-white/10 pb-3.5">
           <div className="text-[11px] font-display tracking-[0.2em] text-[#d99b43] uppercase mb-1">
-            {queueLabel} · {arenaName} · {result.durationSeconds}s
+            {queueLabel} · {arenaName} · {result.durationSeconds}
+            {t.common.secondsShort}
           </div>
           <div
             className="font-display text-3xl font-extrabold tracking-[0.16em]"
             style={{ color: isDraw ? '#fde68a' : didWin ? '#4ade80' : '#ef4444' }}
           >
-            {isDraw ? 'DRAW' : didWin ? 'VICTORY' : 'DEFEAT'}
+            {isDraw ? t.gameOver.draw : didWin ? t.gameOver.victory : t.gameOver.defeat}
           </div>
           <p className="text-xs text-[#9aa4b4] mt-1">{reasonLabel}</p>
 
@@ -93,12 +97,17 @@ export function OnlineMatchResultsModal({
                   ({myReward.mmrDelta >= 0 ? `+${myReward.mmrDelta}` : myReward.mmrDelta})
                 </span>
               </div>
-              <div className="text-[#d99b43] font-display font-bold">{myReward.tierLabel}</div>
+              <div className="text-[#d99b43] font-display font-bold">
+                {t.rankTiers[myReward.tierLabel] ?? myReward.tierLabel}
+              </div>
               <div className="text-[#7dd3fc] font-mono-num font-bold">+{myReward.xpEarned} XP</div>
               {myReward.newlyUnlockedAchievements.length > 0 && (
                 <div className="flex items-center gap-1 text-[#fde68a] font-bold">
                   <Award size={13} />
-                  <span>{myReward.newlyUnlockedAchievements.length} Achievement Unlocked</span>
+                  <span>
+                    {myReward.newlyUnlockedAchievements.length}{' '}
+                    {t.online.results.achievementUnlocked}
+                  </span>
                 </div>
               )}
             </div>
@@ -123,10 +132,10 @@ export function OnlineMatchResultsModal({
                     <ElementGlyph element={p.element} size={22} />
                     <div className="min-w-0">
                       <div className="font-display text-sm font-bold text-[#f3f0ea] truncate">
-                        {p.displayName} {isLocal ? '(You)' : ''}
+                        {p.displayName} {isLocal ? `(${t.common.you})` : ''}
                       </div>
                       <div className="text-[11px]" style={{ color: elMeta.secondaryHex }}>
-                        {elMeta.name}
+                        {t.elements[p.element].name}
                       </div>
                     </div>
                   </div>
@@ -137,37 +146,41 @@ export function OnlineMatchResultsModal({
                         : 'bg-[#1d1316] border-red-400/35 text-[#fca5a5]'
                     }`}
                   >
-                    {isDraw ? 'DRAW' : isWinner ? 'WINNER' : 'LOSER'}
+                    {isDraw
+                      ? t.gameOver.draw
+                      : isWinner
+                        ? t.online.results.winner
+                        : t.online.results.loser}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-y-1.5 gap-x-3 text-xs">
-                  <span className="text-[#9aa4b4]">HP Remaining</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.hpRemaining}</span>
                   <span className="font-mono-num text-right text-[#f3f0ea]">{p.hpRemaining}</span>
 
-                  <span className="text-[#9aa4b4]">Damage Dealt</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.damageDealt}</span>
                   <span className="font-mono-num text-right text-[#f7e1b5]">{p.damageDealt}</span>
 
-                  <span className="text-[#9aa4b4]">Damage Received</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.damageReceived}</span>
                   <span className="font-mono-num text-right text-[#fca5a5]">{p.damageTaken}</span>
 
-                  <span className="text-[#9aa4b4]">Hits Landed</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.hitsLanded}</span>
                   <span className="font-mono-num text-right text-[#f3f0ea]">{p.hitsLanded}</span>
 
-                  <span className="text-[#9aa4b4]">Blocks (Perfect)</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.blocksPerfect}</span>
                   <span className="font-mono-num text-right text-[#cbd5e1]">
                     {p.blocksSucceeded} ({p.perfectBlocks})
                   </span>
 
-                  <span className="text-[#9aa4b4]">Dodges (Perfect)</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.dodgesPerfect}</span>
                   <span className="font-mono-num text-right text-[#7dd3fc]">
                     {p.dodgesSucceeded} ({p.perfectDodges})
                   </span>
 
-                  <span className="text-[#9aa4b4]">Abilities Cast</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.abilitiesCast}</span>
                   <span className="font-mono-num text-right text-[#f3f0ea]">{p.abilitiesCast}</span>
 
-                  <span className="text-[#9aa4b4]">Max Combo</span>
+                  <span className="text-[#9aa4b4]">{t.online.results.maxCombo}</span>
                   <span className="font-mono-num text-right text-[#fde68a]">{p.maxCombo}x</span>
                 </div>
               </div>
@@ -179,13 +192,15 @@ export function OnlineMatchResultsModal({
           <button
             type="button"
             data-testid="rematch-btn"
-            disabled={myVoted || result.reason === 'forfeit' || result.reason === 'disconnect_timeout'}
+            disabled={
+              myVoted || result.reason === 'forfeit' || result.reason === 'disconnect_timeout'
+            }
             onClick={onVoteRematch}
             className="flex-1 py-3 font-display text-xs font-bold tracking-widest text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] disabled:opacity-45 cursor-pointer"
           >
             {myVoted
-              ? `REMATCH VOTED (${rematchVotes.length}/2)`
-              : `REMATCH (${rematchVotes.length}/2)`}
+              ? `${t.online.results.rematchVoted} (${rematchVotes.length}/2)`
+              : `${t.online.results.rematch} (${rematchVotes.length}/2)`}
           </button>
           <button
             type="button"
@@ -193,21 +208,22 @@ export function OnlineMatchResultsModal({
             onClick={onReturnToOnline}
             className="flex-1 py-3 font-display text-xs font-bold tracking-widest text-[#f3f0ea] bg-[#161c28] hover:bg-[#1f2838] border border-white/15 cursor-pointer"
           >
-            ONLINE LOBBY
+            {t.online.results.onlineLobby}
           </button>
           <button
             type="button"
             onClick={onMainMenu}
             className="px-5 py-3 text-xs font-semibold text-[#cbd5e1] bg-[#0a0d14] hover:bg-[#161c28] border border-white/15 cursor-pointer"
           >
-            Main Menu
+            {t.common.mainMenu}
           </button>
         </div>
+
         {opponent?.accountId && (onReportOpponent || onBlockOpponent) && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px]">
             <span className="text-[#9aa4b4] flex items-center gap-1.5">
               <ShieldAlert size={13} className="text-[#fca5a5]" />
-              {safetyActionMsg || `Match safety tools for ${opponent.displayName}`}
+              {safetyActionMsg || `${t.online.results.safetyToolsFor} ${opponent.displayName}`}
             </span>
             <div className="flex items-center gap-2">
               {onReportOpponent && (
@@ -220,11 +236,11 @@ export function OnlineMatchResultsModal({
                       reason: 'harassment',
                       details: `Reported after match ${result.matchId}`,
                     });
-                    setSafetyActionMsg(`Report submitted for ${opponent.displayName}.`);
+                    setSafetyActionMsg(`${t.online.results.reportSubmitted} (${opponent.displayName})`);
                   }}
                   className="px-2.5 py-1 bg-[#2b1418] border border-red-400/35 text-[#fca5a5] hover:bg-[#3a1a20] cursor-pointer"
                 >
-                  Report
+                  {t.online.submitReport}
                 </button>
               )}
               {onBlockOpponent && (
@@ -232,11 +248,11 @@ export function OnlineMatchResultsModal({
                   type="button"
                   onClick={() => {
                     onBlockOpponent(opponent.accountId!);
-                    setSafetyActionMsg(`${opponent.displayName} added to your block list.`);
+                    setSafetyActionMsg(`${t.online.results.playerBlocked} (${opponent.displayName})`);
                   }}
                   className="px-2.5 py-1 bg-[#161c28] border border-white/15 text-[#cbd5e1] hover:bg-[#1f2838] cursor-pointer"
                 >
-                  Block
+                  {t.online.block}
                 </button>
               )}
             </div>

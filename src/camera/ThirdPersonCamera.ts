@@ -225,11 +225,15 @@ export class ThirdPersonCamera {
     playerSpeed: number,
     isDashing: boolean,
     isCasting = false,
+    invertX = false,
+    invertY = false,
   ): void {
     // 1. Apply mouse yaw/pitch rotation & scroll wheel zoom
     const sensScale = 0.0024 * sensitivity;
-    this.yaw -= mouseDeltaX * sensScale;
-    this.pitch = clamp(this.pitch + mouseDeltaY * sensScale, -0.22, 0.92);
+    const dx = invertX ? -mouseDeltaX : mouseDeltaX;
+    const dy = invertY ? -mouseDeltaY : mouseDeltaY;
+    this.yaw -= dx * sensScale;
+    this.pitch = clamp(this.pitch + dy * sensScale, -0.22, 0.92);
     if (wheelDelta !== 0) {
       this.userZoomOffset = clamp(this.userZoomOffset + wheelDelta * 0.0065, -2.0, 3.8);
     }

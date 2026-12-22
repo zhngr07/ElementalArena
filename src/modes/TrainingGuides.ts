@@ -1,4 +1,4 @@
-import type { AbilitySlot, ElementId } from '../core/types.ts';
+import type { AbilityId, AbilitySlot, ElementId } from '../core/types.ts';
 import { ABILITY_DEFINITIONS } from '../abilities/AbilityRegistry.ts';
 
 export type TrainingTabId = 'movement' | 'combat' | 'abilities' | 'combos';
@@ -60,6 +60,7 @@ export const TRAINING_LESSONS: TrainingLessonGroup[] = [
 ];
 
 export interface TrainingAbilityDetail {
+  id: AbilityId;
   slot: AbilitySlot;
   name: string;
   description: string;
@@ -76,6 +77,7 @@ export function getTrainingAbilityDetails(element: ElementId): TrainingAbilityDe
     .filter((def) => def.element === element)
     .sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot))
     .map((def) => ({
+      id: def.id,
       slot: def.slot,
       name: def.name,
       description: def.description,
