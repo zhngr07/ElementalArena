@@ -396,7 +396,7 @@ export function GameHUD({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 pointer-events-auto">
+          <div className="flex items-center gap-1.5 mt-2 sm:mt-3 pointer-events-auto">
             <button
               type="button"
               tabIndex={-1}
@@ -527,7 +527,7 @@ export function GameHUD({
 
       {/* FEEDBACK BANNER & ACTIVE ELEMENTAL INTERACTIONS */}
       {(hud.feedbackBanner || hud.activeInteractions.length > 0) && (
-        <div className="fixed top-24 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none z-20">
+        <div className="fixed top-[148px] sm:top-[158px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none z-20">
           {hud.feedbackBanner && (
             <div
               data-testid="hud-feedback-banner"

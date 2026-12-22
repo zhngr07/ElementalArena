@@ -80,7 +80,7 @@ export function ControlGuideModal({
         {/* 1. Match Mode Selector */}
         <div className="space-y-2">
           <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-            1. {t.briefing.stepMode}
+            {t.briefing.stepMode}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             {SELECTABLE_PLAY_MODES.map((m) => {
@@ -118,7 +118,7 @@ export function ControlGuideModal({
         {onChangeArena && (
           <div className="space-y-2">
             <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-              2. {t.briefing.stepArena}
+              {t.briefing.stepArena}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
               {MULTIPLAYER_ARENA_ORDER.map((id) => {
@@ -159,7 +159,7 @@ export function ControlGuideModal({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="space-y-2">
               <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-                3. {t.briefing.stepPersonality}
+                {t.briefing.stepPersonality}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {AI_PERSONALITY_ORDER.map((pid) => {
@@ -192,7 +192,7 @@ export function ControlGuideModal({
 
             <div className="space-y-2">
               <div className="text-xs font-display font-bold tracking-widest text-[#d99b43] uppercase">
-                4. {t.briefing.stepTier}
+                {t.briefing.stepTier}
               </div>
               <div className="flex flex-col gap-1.5">
                 {TIER_ORDER.map((tierId) => {

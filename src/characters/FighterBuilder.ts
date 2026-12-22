@@ -13,6 +13,9 @@ export interface FighterRig {
   headGroup: THREE.Group;
   capeTop: THREE.Group;
   capeMid: THREE.Group;
+  scarfTailL: THREE.Group;
+  scarfTailR: THREE.Group;
+  hairBack: THREE.Group;
   tassetFront: THREE.Group;
   tassetLeft: THREE.Group;
   tassetRight: THREE.Group;
@@ -190,7 +193,61 @@ export function buildHumanoidFighter(
   const skinMat = assets.trackMaterial(
     new THREE.MeshStandardMaterial({
       color: palette.skinHex,
-      roughness: 0.58,
+      roughness: 0.56,
+      metalness: 0.02,
+    }),
+  );
+  const hairMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color:
+        element === 'water'
+          ? '#d9e4f2'
+          : element === 'air'
+            ? '#c6cfd8'
+            : element === 'earth'
+              ? '#2e241d'
+              : '#1b1718',
+      roughness: 0.62,
+      metalness: 0.08,
+    }),
+  );
+  const scarfMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color: element === 'fire' ? '#a61f24' : palette.trimClothHex,
+      bumpMap: textures.fabricBumpMap,
+      bumpScale: 0.036,
+      roughness: 0.86,
+      metalness: 0.03,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const eyeWhiteMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color: '#ecebe8',
+      roughness: 0.25,
+      metalness: 0.0,
+    }),
+  );
+  const irisMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color: palette.primaryHex,
+      emissive: palette.glowHex,
+      emissiveIntensity: 0.48,
+      roughness: 0.14,
+      metalness: 0.1,
+    }),
+  );
+  const pupilMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color: '#111216',
+      roughness: 0.12,
+      metalness: 0.0,
+    }),
+  );
+  const browMat = assets.trackMaterial(
+    new THREE.MeshStandardMaterial({
+      color: element === 'water' ? '#95a7be' : element === 'air' ? '#7a8896' : '#1b1615',
+      roughness: 0.72,
       metalness: 0.02,
     }),
   );
@@ -344,6 +401,21 @@ export function buildHumanoidFighter(
   gorget.position.set(0, 0.31, 0.01);
   chest.add(gorget);
 
+  // Sculpted trapezius / collar slope bridging shoulders smoothly to neck
+  const trapCollar = new THREE.Mesh(
+    assets.trackGeometry(
+      makeLatheProfile([
+        [0.19, -0.02],
+        [0.145, 0.04],
+        [0.095, 0.08],
+      ]),
+    ),
+    armorMat,
+  );
+  trapCollar.scale.set(1.22, 1, 0.78);
+  trapCollar.position.set(0, 0.285, 0);
+  chest.add(trapCollar);
+
   // Glowing chest rune core
   const coreHousing = new THREE.Mesh(
     assets.trackGeometry(new THREE.CylinderGeometry(0.068, 0.078, 0.04, 6)),
@@ -400,138 +472,363 @@ export function buildHumanoidFighter(
   capeHemTrim.position.y = -0.45;
   capeMid.add(capeHemTrim);
 
-  // ================= DETAILED HEAD, FACE & ELEMENTAL HEADGEAR =================
+  // Flowing Crimson Scarf Rig (featured prominently on FIRE warrior)
+  const scarfGroup = new THREE.Group();
+  scarfGroup.name = 'scarfGroup';
+  scarfGroup.position.set(0, 0.33, 0);
+  chest.add(scarfGroup);
+
+  // Thick wrapped woven collar torus
+  const scarfWrapOuter = new THREE.Mesh(
+    assets.trackGeometry(new THREE.TorusGeometry(0.148, 0.048, 10, 20)),
+    scarfMat,
+  );
+  scarfWrapOuter.rotation.x = Math.PI / 2 + 0.08;
+  scarfWrapOuter.scale.set(1.08, 0.94, 0.85);
+  scarfWrapOuter.position.set(0, 0.015, 0.01);
+  scarfWrapOuter.castShadow = !isSoftwareGl;
+  scarfGroup.add(scarfWrapOuter);
+
+  const scarfWrapInner = new THREE.Mesh(
+    assets.trackGeometry(new THREE.TorusGeometry(0.122, 0.034, 8, 18)),
+    scarfMat,
+  );
+  scarfWrapInner.rotation.x = Math.PI / 2 - 0.1;
+  scarfWrapInner.position.set(0, 0.048, 0.02);
+  scarfGroup.add(scarfWrapInner);
+
+  // Front draped scarf cowl fold
+  const scarfFrontFold = new THREE.Mesh(
+    assets.trackGeometry(makeSculptedCapeGeo(0.28, 0.2, 0.22, 0.024)),
+    scarfMat,
+  );
+  scarfFrontFold.position.set(0, 0.01, 0.16);
+  scarfFrontFold.rotation.x = -0.22;
+  scarfFrontFold.castShadow = !isSoftwareGl;
+  scarfGroup.add(scarfFrontFold);
+
+  // Animated trailing dual scarf tails draped behind shoulders
+  const scarfTailL = new THREE.Group();
+  scarfTailL.name = 'scarfTailL';
+  scarfTailL.position.set(-0.075, 0.02, -0.15);
+  scarfGroup.add(scarfTailL);
+  const scarfTailLMesh = new THREE.Mesh(
+    assets.trackGeometry(makeSculptedCapeGeo(0.16, 0.24, 0.86, 0.032)),
+    scarfMat,
+  );
+  scarfTailLMesh.rotation.z = -0.14;
+  scarfTailLMesh.castShadow = !isSoftwareGl;
+  scarfTailL.add(scarfTailLMesh);
+
+  const scarfTailR = new THREE.Group();
+  scarfTailR.name = 'scarfTailR';
+  scarfTailR.position.set(0.085, 0.0, -0.165);
+  scarfGroup.add(scarfTailR);
+  const scarfTailRMesh = new THREE.Mesh(
+    assets.trackGeometry(makeSculptedCapeGeo(0.15, 0.21, 0.72, 0.028)),
+    scarfMat,
+  );
+  scarfTailRMesh.rotation.z = 0.18;
+  scarfTailRMesh.castShadow = !isSoftwareGl;
+  scarfTailR.add(scarfTailRMesh);
+
+  // ================= DETAILED HEAD, FACE & ELEMENT-SPECIFIC HAIR / HALF-MASK =================
   const headGroup = new THREE.Group();
   headGroup.name = 'head';
   headGroup.position.set(0, 0.34, 0);
   chest.add(headGroup);
 
   const neck = new THREE.Mesh(
-    assets.trackGeometry(new THREE.CylinderGeometry(0.068, 0.082, 0.12, 10)),
+    assets.trackGeometry(
+      makeLatheProfile([
+        [0.082, -0.02],
+        [0.068, 0.04],
+        [0.064, 0.1],
+      ]),
+    ),
     skinMat,
   );
-  neck.position.y = 0.04;
+  neck.position.y = 0.0;
   headGroup.add(neck);
 
-  // Cranium + tapered jawline
+  // Cranium + sculpted cheekbones + tapered jawline
   const cranium = new THREE.Mesh(
-    assets.trackGeometry(new THREE.SphereGeometry(0.118, 14, 12)),
+    assets.trackGeometry(new THREE.SphereGeometry(0.118, 16, 14)),
     skinMat,
   );
   cranium.position.set(0, 0.21, 0);
-  cranium.scale.set(0.92, 1.08, 1.0);
+  cranium.scale.set(0.92, 1.07, 0.99);
   cranium.castShadow = !isSoftwareGl;
   headGroup.add(cranium);
 
   const jaw = new THREE.Mesh(
-    assets.trackGeometry(new THREE.CylinderGeometry(0.095, 0.058, 0.1, 10)),
+    assets.trackGeometry(new THREE.CylinderGeometry(0.092, 0.052, 0.095, 12)),
     skinMat,
   );
-  jaw.position.set(0, 0.135, 0.015);
+  jaw.position.set(0, 0.132, 0.016);
   jaw.scale.set(0.9, 1, 0.96);
   headGroup.add(jaw);
 
-  // Nose bridge & brow ridge
+  // Ears
+  const earGeo = assets.trackGeometry(new THREE.SphereGeometry(0.022, 8, 6));
+  const earL = new THREE.Mesh(earGeo, skinMat);
+  earL.position.set(-0.105, 0.2, -0.008);
+  earL.scale.set(0.55, 1.3, 0.8);
+  const earR = new THREE.Mesh(earGeo, skinMat);
+  earR.position.set(0.105, 0.2, -0.008);
+  earR.scale.set(0.55, 1.3, 0.8);
+  headGroup.add(earL, earR);
+
+  // Nose bridge & subtle nostrils tip
   const nose = new THREE.Mesh(
-    assets.trackGeometry(new THREE.ConeGeometry(0.018, 0.055, 5)),
+    assets.trackGeometry(new THREE.ConeGeometry(0.015, 0.054, 6)),
     skinMat,
   );
-  nose.rotation.x = Math.PI * 0.35;
-  nose.position.set(0, 0.19, 0.118);
+  nose.rotation.x = Math.PI * 0.36;
+  nose.position.set(0, 0.188, 0.116);
   headGroup.add(nose);
 
-  const browRidge = new THREE.Mesh(
-    assets.trackGeometry(new THREE.BoxGeometry(0.145, 0.025, 0.05)),
-    skinMat,
+  // Subtle sculpted lips (visible on open-face warriors: Fire, Water, Air)
+  const mouthLip = new THREE.Mesh(
+    assets.trackGeometry(new THREE.BoxGeometry(0.044, 0.008, 0.014)),
+    assets.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: '#a36e60',
+        roughness: 0.65,
+        metalness: 0.0,
+      }),
+    ),
   );
-  browRidge.position.set(0, 0.228, 0.095);
-  headGroup.add(browRidge);
+  mouthLip.position.set(0, 0.142, 0.094);
+  headGroup.add(mouthLip);
 
-  // Glowing elemental eyes
-  const eyeGeo = assets.trackGeometry(new THREE.SphereGeometry(0.016, 8, 6));
-  const leftEye = new THREE.Mesh(eyeGeo, coreMat);
-  leftEye.position.set(-0.04, 0.205, 0.104);
-  leftEye.scale.set(1.2, 0.7, 0.6);
-  const rightEye = new THREE.Mesh(eyeGeo, coreMat);
-  rightEye.position.set(0.04, 0.205, 0.104);
-  rightEye.scale.set(1.2, 0.7, 0.6);
-  headGroup.add(leftEye, rightEye);
+  // Sculpted eyebrows (slightly lowered & stronger for sharp anime/stylized-realism determination)
+  const browGeo = assets.trackGeometry(new THREE.BoxGeometry(0.048, 0.012, 0.02));
+  const browL = new THREE.Mesh(browGeo, browMat);
+  browL.position.set(-0.043, 0.222, 0.106);
+  browL.rotation.z = -0.14;
+  const browR = new THREE.Mesh(browGeo, browMat);
+  browR.position.set(0.043, 0.222, 0.106);
+  browR.rotation.z = 0.14;
+  headGroup.add(browL, browR);
 
-  // Armored half-helm / hood base
-  const helmHood = new THREE.Mesh(
-    assets.trackGeometry(new THREE.SphereGeometry(0.132, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58)),
-    armorMat,
-  );
-  helmHood.position.set(0, 0.22, -0.01);
-  helmHood.rotation.x = -0.18;
-  helmHood.castShadow = !isSoftwareGl;
-  headGroup.add(helmHood);
+  // Expressive almond eyes (larger colored iris & balanced sclera so faces read heroically up close)
+  const scleraGeo = assets.trackGeometry(new THREE.SphereGeometry(0.0185, 10, 8));
+  const irisGeo = assets.trackGeometry(new THREE.SphereGeometry(0.014, 10, 8));
+  const pupilGeo = assets.trackGeometry(new THREE.SphereGeometry(0.0085, 8, 6));
 
-  const circlet = new THREE.Mesh(
-    assets.trackGeometry(new THREE.TorusGeometry(0.125, 0.016, 6, 18)),
-    metalTrimMat,
-  );
-  circlet.rotation.x = Math.PI / 2 - 0.18;
-  circlet.position.set(0, 0.245, 0);
-  headGroup.add(circlet);
+  for (const side of [-1, 1] as const) {
+    const sclera = new THREE.Mesh(scleraGeo, eyeWhiteMat);
+    sclera.position.set(side * 0.043, 0.203, 0.101);
+    sclera.scale.set(1.25, 0.68, 0.48);
+    headGroup.add(sclera);
 
-  // Element-specific costume accessories groups
+    const iris = new THREE.Mesh(irisGeo, irisMat);
+    iris.position.set(side * 0.043, 0.203, 0.1085);
+    iris.scale.set(1.0, 0.92, 0.42);
+    headGroup.add(iris);
+
+    const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+    pupil.position.set(side * 0.043, 0.203, 0.1125);
+    pupil.scale.set(0.9, 0.88, 0.36);
+    headGroup.add(pupil);
+
+    // Subtle upper lash line anchoring each eye
+    const lash = new THREE.Mesh(
+      assets.trackGeometry(new THREE.BoxGeometry(0.044, 0.007, 0.016)),
+      browMat,
+    );
+    lash.position.set(side * 0.043, 0.214, 0.107);
+    lash.rotation.z = side * 0.08;
+    headGroup.add(lash);
+  }
+
+  // Shared animated back hair group (used by Water & Air long flowing hair)
+  const hairBack = new THREE.Group();
+  hairBack.name = 'hairBack';
+  hairBack.position.set(0, 0.24, -0.08);
+  headGroup.add(hairBack);
+
+  // Element-specific hair & accessory groups (NO full helmets on any warrior!)
   const fireAccessories = new THREE.Group();
   const waterAccessories = new THREE.Group();
   const earthAccessories = new THREE.Group();
   const airAccessories = new THREE.Group();
 
-  // FIRE: Swept obsidian/gold flame horns + high collar crest
-  const hornGeo = assets.trackGeometry(new THREE.ConeGeometry(0.032, 0.22, 6));
-  const fHornL = new THREE.Mesh(hornGeo, metalTrimMat);
-  fHornL.position.set(-0.1, 0.33, 0.02);
-  fHornL.rotation.set(-0.35, 0, 0.48);
-  const fHornR = new THREE.Mesh(hornGeo, metalTrimMat);
-  fHornR.position.set(0.1, 0.33, 0.02);
-  fHornR.rotation.set(-0.35, 0, -0.48);
-  const fMask = new THREE.Mesh(
-    assets.trackGeometry(new THREE.CylinderGeometry(0.108, 0.095, 0.085, 10, 1, false, -Math.PI * 0.45, Math.PI * 0.9)),
-    trimClothMat,
+  // ---- FIRE: Short spiky dark charcoal hair + open expressive face (NO helmet, NO horns) ----
+  const fireCrownCap = new THREE.Mesh(
+    assets.trackGeometry(new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62)),
+    hairMat,
   );
-  fMask.position.set(0, 0.135, 0.015);
-  fireAccessories.add(fHornL, fHornR, fMask);
+  fireCrownCap.position.set(0, 0.228, -0.014);
+  fireCrownCap.scale.set(0.99, 1.04, 1.04);
+  fireCrownCap.rotation.x = -0.22;
+  fireCrownCap.castShadow = !isSoftwareGl;
+  fireAccessories.add(fireCrownCap);
 
-  // WATER: Silver crescent tiara + flowing hydro crest
-  const wCrest = new THREE.Mesh(
-    assets.trackGeometry(new THREE.TorusGeometry(0.095, 0.018, 6, 14, Math.PI)),
-    metalTrimMat,
-  );
-  wCrest.position.set(0, 0.33, 0.02);
-  const wDrop = new THREE.Mesh(assets.trackGeometry(new THREE.OctahedronGeometry(0.035, 0)), coreMat);
-  wDrop.position.set(0, 0.265, 0.13);
-  waterAccessories.add(wCrest, wDrop);
+  const fireSpikeGeo = assets.trackGeometry(new THREE.ConeGeometry(0.042, 0.135, 6));
+  const fSpikes: Array<[number, number, number, number, number, number]> = [
+    [0, 0.34, 0.035, 0.68, 0, 0],
+    [-0.062, 0.325, 0.048, 0.78, -0.25, 0.4],
+    [0.062, 0.325, 0.048, 0.78, 0.25, -0.4],
+    [-0.102, 0.28, 0.015, 0.35, -0.35, 0.85],
+    [0.102, 0.28, 0.015, 0.35, 0.35, -0.85],
+    [0, 0.315, -0.092, -0.78, 0, 0],
+    [-0.08, 0.285, -0.088, -0.72, -0.3, 0.48],
+    [0.08, 0.285, -0.088, -0.72, 0.3, -0.48],
+    [-0.042, 0.258, 0.108, 2.38, -0.22, 0.28],
+    [0.042, 0.256, 0.108, 2.42, 0.22, -0.22],
+  ];
+  for (const [x, y, z, rx, ry, rz] of fSpikes) {
+    const sp = new THREE.Mesh(fireSpikeGeo, hairMat);
+    sp.position.set(x, y, z);
+    sp.rotation.set(rx, ry, rz);
+    sp.castShadow = !isSoftwareGl;
+    fireAccessories.add(sp);
+  }
 
-  // EARTH: Heavy stone brow ridge + monolithic horn guards
-  const ePlate = new THREE.Mesh(
-    assets.trackGeometry(new THREE.BoxGeometry(0.24, 0.075, 0.08)),
-    metalTrimMat,
+  // ---- WATER: NO HELMET — Flowing silver-ivory layered hair + face-framing locks + open face ----
+  const waterHairCap = new THREE.Mesh(
+    assets.trackGeometry(new THREE.SphereGeometry(0.135, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62)),
+    hairMat,
   );
-  ePlate.position.set(0, 0.26, 0.08);
-  const eChin = new THREE.Mesh(
-    assets.trackGeometry(new THREE.BoxGeometry(0.12, 0.09, 0.08)),
+  waterHairCap.position.set(0, 0.228, -0.016);
+  waterHairCap.scale.set(1.01, 1.05, 1.06);
+  waterHairCap.rotation.x = -0.16;
+  waterHairCap.castShadow = !isSoftwareGl;
+  waterAccessories.add(waterHairCap);
+
+  // Swept side-parted bangs framing open forehead/eyes
+  const wBangGeo = assets.trackGeometry(new THREE.BoxGeometry(0.062, 0.14, 0.028));
+  const wBangL = new THREE.Mesh(wBangGeo, hairMat);
+  wBangL.position.set(-0.088, 0.222, 0.068);
+  wBangL.rotation.set(0.12, -0.48, 0.2);
+  const wBangR = new THREE.Mesh(wBangGeo, hairMat);
+  wBangR.position.set(0.088, 0.222, 0.068);
+  wBangR.rotation.set(0.12, 0.48, -0.2);
+  const wSideLockL = new THREE.Mesh(assets.trackGeometry(new THREE.ConeGeometry(0.036, 0.31, 6)), hairMat);
+  wSideLockL.position.set(-0.106, 0.12, 0.048);
+  wSideLockL.rotation.set(0.1, 0, Math.PI - 0.14);
+  const wSideLockR = new THREE.Mesh(assets.trackGeometry(new THREE.ConeGeometry(0.036, 0.31, 6)), hairMat);
+  wSideLockR.position.set(0.106, 0.12, 0.048);
+  wSideLockR.rotation.set(0.1, 0, Math.PI + 0.14);
+  waterAccessories.add(wBangL, wBangR, wSideLockL, wSideLockR);
+
+  // Subtle crystal teardrop hair ornament (NOT a helmet/circlet)
+  const wDrop = new THREE.Mesh(assets.trackGeometry(new THREE.OctahedronGeometry(0.024, 0)), coreMat);
+  wDrop.position.set(-0.098, 0.255, 0.068);
+  waterAccessories.add(wDrop);
+
+  // Long flowing back hair mantle inside animated hairBack group
+  const waterHairBack = new THREE.Mesh(
+    assets.trackGeometry(makeSculptedCapeGeo(0.26, 0.36, 0.58, 0.026)),
+    hairMat,
+  );
+  waterHairBack.position.set(0, 0.02, 0.0);
+  waterHairBack.castShadow = !isSoftwareGl;
+
+  // ---- EARTH: NO HELMET, NO BROW COVER — Short rugged dark hair + visible upper face + LOWER-FACE HALF MASK ONLY ----
+  const earthHairCap = new THREE.Mesh(
+    assets.trackGeometry(new THREE.SphereGeometry(0.132, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.6)),
+    hairMat,
+  );
+  earthHairCap.position.set(0, 0.228, -0.015);
+  earthHairCap.scale.set(0.99, 1.03, 1.04);
+  earthHairCap.rotation.x = -0.18;
+  earthHairCap.castShadow = !isSoftwareGl;
+  earthAccessories.add(earthHairCap);
+
+  // Softly swept rugged top hair layers (flush to scalp)
+  const eTuftGeo = assets.trackGeometry(new THREE.BoxGeometry(0.062, 0.042, 0.088));
+  for (let i = -1; i <= 1; i++) {
+    const tuft = new THREE.Mesh(eTuftGeo, hairMat);
+    tuft.position.set(i * 0.048, 0.326, 0.022 - Math.abs(i) * 0.016);
+    tuft.rotation.set(0.28, i * 0.18, -i * 0.16);
+    earthAccessories.add(tuft);
+  }
+
+  // Segmented LOWER-FACE HALF MASK flush over nose-bridge/cheeks-to-chin (eyes & forehead 100% visible!)
+  const eMaskMain = new THREE.Mesh(
+    assets.trackGeometry(
+      new THREE.CylinderGeometry(0.106, 0.078, 0.102, 14, 1, false, -Math.PI * 0.48, Math.PI * 0.96),
+    ),
     armorMat,
   );
-  eChin.position.set(0, 0.115, 0.065);
-  earthAccessories.add(ePlate, eChin);
+  eMaskMain.position.set(0, 0.146, 0.022);
+  eMaskMain.castShadow = !isSoftwareGl;
+  earthAccessories.add(eMaskMain);
 
-  // AIR: Twin swept feathered silver ear-wings + top plume
-  const wingGeo = assets.trackGeometry(new THREE.BoxGeometry(0.02, 0.18, 0.09));
-  const aWingL = new THREE.Mesh(wingGeo, metalTrimMat);
-  aWingL.position.set(-0.135, 0.24, -0.03);
-  aWingL.rotation.set(-0.5, -0.2, 0.22);
-  const aWingR = new THREE.Mesh(wingGeo, metalTrimMat);
-  aWingR.position.set(0.135, 0.24, -0.03);
-  aWingR.rotation.set(-0.5, 0.2, -0.22);
-  const aPlume = new THREE.Mesh(assets.trackGeometry(new THREE.ConeGeometry(0.04, 0.22, 6)), trimClothMat);
-  aPlume.position.set(0, 0.35, -0.05);
-  aPlume.rotation.x = -0.7;
-  airAccessories.add(aWingL, aWingR, aPlume);
+  const eMaskBridge = new THREE.Mesh(
+    assets.trackGeometry(new THREE.BoxGeometry(0.126, 0.022, 0.044)),
+    metalTrimMat,
+  );
+  eMaskBridge.position.set(0, 0.186, 0.098);
+  earthAccessories.add(eMaskBridge);
 
+  const eMaskJawPlate = new THREE.Mesh(
+    assets.trackGeometry(new THREE.BoxGeometry(0.098, 0.062, 0.052)),
+    metalTrimMat,
+  );
+  eMaskJawPlate.position.set(0, 0.132, 0.095);
+  earthAccessories.add(eMaskJawPlate);
+
+  // Subtle side mask straps looping behind cheeks
+  const eStrapGeo = assets.trackGeometry(new THREE.BoxGeometry(0.016, 0.022, 0.138));
+  const eStrapL = new THREE.Mesh(eStrapGeo, leatherMat);
+  eStrapL.position.set(-0.096, 0.165, 0.022);
+  eStrapL.rotation.y = 0.22;
+  const eStrapR = new THREE.Mesh(eStrapGeo, leatherMat);
+  eStrapR.position.set(0.096, 0.165, 0.022);
+  eStrapR.rotation.y = -0.22;
+  earthAccessories.add(eStrapL, eStrapR);
+
+  // ---- AIR: NO HELMET — Windswept layered silver-ash hair + open face + subtle feathered ear ornaments ----
+  const airHairCap = new THREE.Mesh(
+    assets.trackGeometry(new THREE.SphereGeometry(0.134, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62)),
+    hairMat,
+  );
+  airHairCap.position.set(0, 0.228, -0.016);
+  airHairCap.scale.set(1.01, 1.05, 1.06);
+  airHairCap.rotation.x = -0.2;
+  airHairCap.castShadow = !isSoftwareGl;
+  airAccessories.add(airHairCap);
+
+  // Swept layered locks sweeping gracefully back & sideways
+  const aLockGeo = assets.trackGeometry(new THREE.ConeGeometry(0.04, 0.19, 6));
+  const aLocks: Array<[number, number, number, number, number, number]> = [
+    [-0.072, 0.275, 0.058, 0.15, -0.45, 2.55],
+    [0.068, 0.28, 0.052, 0.12, 0.42, -2.5],
+    [0, 0.305, -0.078, -1.2, 0.12, 0.05],
+    [-0.098, 0.215, 0.02, -0.3, -0.45, 2.75],
+    [0.098, 0.215, 0.02, -0.3, 0.45, -2.75],
+  ];
+  for (const [x, y, z, rx, ry, rz] of aLocks) {
+    const lk = new THREE.Mesh(aLockGeo, hairMat);
+    lk.position.set(x, y, z);
+    lk.rotation.set(rx, ry, rz);
+    lk.castShadow = !isSoftwareGl;
+    airAccessories.add(lk);
+  }
+
+  // Flowing wind-swept ponytail / back hair layer inside animated hairBack group
+  const airHairBack = new THREE.Mesh(
+    assets.trackGeometry(makeSculptedCapeGeo(0.2, 0.28, 0.46, 0.022)),
+    hairMat,
+  );
+  airHairBack.position.set(0, 0.02, -0.01);
+  airHairBack.castShadow = !isSoftwareGl;
+
+  // Delicate small feathered ear-clips (never a helmet)
+  const featherGeo = assets.trackGeometry(new THREE.BoxGeometry(0.012, 0.1, 0.042));
+  const aFeatherL = new THREE.Mesh(featherGeo, metalTrimMat);
+  aFeatherL.position.set(-0.118, 0.185, -0.028);
+  aFeatherL.rotation.set(-0.45, -0.18, 0.25);
+  const aFeatherR = new THREE.Mesh(featherGeo, metalTrimMat);
+  aFeatherR.position.set(0.118, 0.185, -0.028);
+  aFeatherR.rotation.set(-0.45, 0.18, -0.25);
+  airAccessories.add(aFeatherL, aFeatherR);
+
+  hairBack.add(waterHairBack, airHairBack);
   headGroup.add(fireAccessories, waterAccessories, earthAccessories, airAccessories);
 
   // ================= ARTICULATED ARMS, HANDS & FINGERS =================
@@ -866,13 +1163,17 @@ export function buildHumanoidFighter(
   }
   chest.add(cosmeticSpikes);
 
-  const armorMaterials = [armorMat, clothMat, trimClothMat, leatherMat, metalTrimMat];
+  const armorMaterials = [armorMat, clothMat, trimClothMat, leatherMat, metalTrimMat, scarfMat];
 
   const applyAccessoryVisibility = (el: ElementId) => {
     fireAccessories.visible = el === 'fire';
     waterAccessories.visible = el === 'water';
     earthAccessories.visible = el === 'earth';
     airAccessories.visible = el === 'air';
+    scarfGroup.visible = el === 'fire';
+    waterHairBack.visible = el === 'water';
+    airHairBack.visible = el === 'air';
+    mouthLip.visible = el !== 'earth';
   };
   applyAccessoryVisibility(element);
 
@@ -888,6 +1189,19 @@ export function buildHumanoidFighter(
     metalTrimMat.color.set(s?.metalHex || p.metalHex);
     leatherMat.color.set(p.leatherHex);
     skinMat.color.set(p.skinHex);
+    scarfMat.color.set(nextEl === 'fire' ? '#a61f24' : s?.trimClothHex || p.trimClothHex);
+    hairMat.color.set(
+      nextEl === 'water'
+        ? '#d9e4f2'
+        : nextEl === 'air'
+          ? '#c6cfd8'
+          : nextEl === 'earth'
+            ? '#2e241d'
+            : '#1b1718',
+    );
+    browMat.color.set(nextEl === 'water' ? '#95a7be' : nextEl === 'air' ? '#7a8896' : '#1b1615');
+    irisMat.color.set(s?.primaryHex || p.primaryHex);
+    irisMat.emissive.set(s?.glowHex || p.glowHex);
     coreMat.color.set(s?.primaryHex || p.primaryHex);
     coreMat.emissive.set(s?.glowHex || p.glowHex);
     shieldMat.color.set(s?.glowHex || p.glowHex);
@@ -948,6 +1262,9 @@ export function buildHumanoidFighter(
     headGroup,
     capeTop,
     capeMid,
+    scarfTailL,
+    scarfTailR,
+    hairBack,
     tassetFront,
     tassetLeft,
     tassetRight,

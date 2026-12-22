@@ -23,6 +23,7 @@ import { BlockingSystem } from '../combat/BlockingSystem';
 import { createCombatFighter } from '../combat/CombatManager';
 import type { CombatFighter } from '../combat/CombatTypes';
 import { DodgeSystem } from '../combat/DodgeSystem';
+import { KnockbackSystem } from '../combat/KnockbackSystem';
 import { StunSystem } from '../combat/StunSystem';
 import { getAbilityForSlot, getAbilitySnapshots } from '../abilities/AbilityRegistry';
 import { AIController } from '../ai/AIController';
@@ -439,6 +440,13 @@ export class FighterController {
     this.combat.cooldowns.dodge = Math.min(this.combat.cooldowns.dodge, sync.cooldowns.dodge + 0.08);
     this.combat.cooldowns.abilities = { ...sync.cooldowns.abilities };
 
+    // If server stunned/hit/knocked us back, cancel local predicted dash cleanly
+    if (sync.isStunned || sync.actionState === 'knockback' || sync.actionState === 'ko') {
+      this.combat.dodgeTimer = 0;
+      this.combat.knockbackVx = sync.vx;
+      this.combat.knockbackVz = sync.vz;
+    }
+
     const targetX = reconciledTarget?.x ?? sync.x;
     const targetZ = reconciledTarget?.z ?? sync.z;
 
@@ -448,8 +456,8 @@ export class FighterController {
       this.body.x = targetX;
       this.body.y = sync.y;
       this.body.z = targetZ;
-    } else if (errDist > 0.14) {
-      const blend = Math.min(0.42, errDist * 0.32);
+    } else if (errDist > 0.18) {
+      const blend = Math.min(0.36, errDist * 0.28);
       this.body.x += (targetX - this.body.x) * blend;
       this.body.z += (targetZ - this.body.z) * blend;
       this.body.y += (sync.y - this.body.y) * 0.35;
@@ -484,10 +492,9 @@ export class FighterController {
     const oppDist = Math.hypot(toOppX, toOppZ);
     const aimYaw = oppDist < 26 ? Math.atan2(toOppX, toOppZ) : cameraYaw;
 
-    // Tick local dodge timers smoothly so dash impulse finishes responsively
-    if (this.combat.dodgeTimer > 0) {
-      this.combat.dodgeTimer = Math.max(0, this.combat.dodgeTimer - dt);
-    }
+    // Tick local dodge & knockback decay using the exact same formulas as the authoritative server
+    DodgeSystem.tick(this.combat, dt);
+    KnockbackSystem.tick(this.combat, dt);
     if (this.combat.cooldowns.dodge > 0) {
       this.combat.cooldowns.dodge = Math.max(0, this.combat.cooldowns.dodge - dt);
     }
@@ -611,8 +618,16 @@ export class FighterController {
     this.rig.telegraphRing.visible = sync.actionState === 'heavy_attack';
     this.syncCombatKinematics();
 
-    this.animator.setState(sync.actionState, 1);
     const horizSpeed = Math.hypot(sync.vx, sync.vz);
+    const speedRatio =
+      sync.actionState === 'sprint'
+        ? Math.max(0.85, horizSpeed / SPRINT_SPEED)
+        : sync.actionState === 'run'
+          ? Math.max(0.8, horizSpeed / RUN_SPEED)
+          : sync.actionState === 'walk'
+            ? Math.max(0.75, horizSpeed / WALK_SPEED)
+            : 1;
+    this.animator.setState(sync.actionState, speedRatio);
     const shieldVisible = sync.isBlocking || sync.isShielded;
     this.animController.update(dt, elapsed, horizSpeed, shieldVisible, sync.vy);
     this.syncVisualTransform();

@@ -175,13 +175,13 @@ export class ThirdPersonCamera {
     const camRightZ = -Math.sin(facingYaw);
 
     // Shift camera & look target slightly to screen-left so fighter stands cleanly on right ~72% X
-    const desiredCamX = targetX + fwdX * 4.8 - camRightX * 0.85;
-    const desiredCamY = 1.78;
-    const desiredCamZ = targetZ + fwdZ * 4.8 - camRightZ * 0.85;
+    const desiredCamX = targetX + fwdX * 3.85 - camRightX * 0.72;
+    const desiredCamY = 1.66;
+    const desiredCamZ = targetZ + fwdZ * 3.85 - camRightZ * 0.72;
 
-    const lookX = targetX - camRightX * 1.15;
-    const lookY = 1.28;
-    const lookZ = targetZ - camRightZ * 1.15;
+    const lookX = targetX - camRightX * 0.96;
+    const lookY = 1.34;
+    const lookZ = targetZ - camRightZ * 0.96;
 
     return { desiredCamX, desiredCamY, desiredCamZ, lookX, lookY, lookZ };
   }

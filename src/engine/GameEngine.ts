@@ -916,6 +916,7 @@ export class GameEngine {
           this.opponent.body.x,
           this.opponent.body.z,
         );
+        this.audio.playMatchStart();
         this.pushBanner('FIGHT!', 'info', this.player.combat.element, 1.1);
         this.emitHudSnapshot();
       } else {
@@ -1539,8 +1540,9 @@ export class GameEngine {
       if (inputSnap.lightAttackBuffered || inputSnap.heavyAttackBuffered) this.input.consumeAttack();
       if (inputSnap.abilityBuffered) this.input.consumeAbility();
     } else if (canControl && Math.hypot(this.player.body.vx, this.player.body.vz) > 0.1) {
+      // Tag un-sent local movement with the upcoming packet seq so server ack of onlineInputSeq doesn't prematurely prune it
       this.onlinePredBuffer.record({
-        seq: this.onlineInputSeq,
+        seq: this.onlineInputSeq + 1,
         dt,
         vx: this.player.body.vx,
         vz: this.player.body.vz,
@@ -1603,6 +1605,7 @@ export class GameEngine {
     this.onlineReconnectGrace = snapshot.reconnectGraceRemaining;
 
     if (prevPhase === 'countdown' && snapshot.phase === 'active') {
+      this.audio.playMatchStart();
       this.pushBanner('FIGHT!', 'info', this.player.combat.element, 1.1);
     }
 

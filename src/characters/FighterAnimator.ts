@@ -1176,14 +1176,25 @@ export class FighterAnimator {
     this.fistCurl = damp(this.fistCurl, targetCurl, 18, dt);
     this.rig.setFistCurl(this.fistCurl);
 
-    // Two-segment War-Cape & tassets secondary motion driven by velocity, gravity & wind
+    // Two-segment War-Cape, flowing scarf tails, back hair & tassets secondary motion driven by velocity, gravity & wind
     const windWave = Math.sin(elapsed * 4.4) * 0.065;
     const secondaryWave = Math.sin(elapsed * 6.2 - 0.9) * 0.09;
-    const speedLift = Math.min(0.68, moveSpeed * 0.058);
+    const dashSurge = this.currentState === 'dodge' ? 0.52 : this.currentState === 'sprint' ? 0.22 : 0;
+    const speedLift = Math.min(0.68, moveSpeed * 0.058) + dashSurge;
     const fallLift = verticalVel < -1 ? Math.min(0.45, -verticalVel * 0.04) : 0;
 
     this.rig.capeTop.rotation.x = 0.12 + speedLift + fallLift + windWave;
     this.rig.capeMid.rotation.x = 0.08 + speedLift * 0.45 + secondaryWave;
+
+    // Prominent dual crimson scarf tails flutter independently in wind and trail behind dashes
+    this.rig.scarfTailL.rotation.x = 0.24 + speedLift * 0.85 + fallLift + Math.sin(elapsed * 5.6) * 0.14;
+    this.rig.scarfTailL.rotation.z = -0.14 + Math.cos(elapsed * 3.8) * 0.08;
+    this.rig.scarfTailR.rotation.x = 0.28 + speedLift * 0.78 + fallLift + Math.sin(elapsed * 6.3 + 1.1) * 0.16;
+    this.rig.scarfTailR.rotation.z = 0.18 + Math.sin(elapsed * 4.1 + 0.6) * 0.09;
+
+    // Water & Air long flowing hair responds softly to wind and rapid movement
+    this.rig.hairBack.rotation.x = 0.08 + speedLift * 0.62 + fallLift * 0.7 + Math.sin(elapsed * 4.2 + 0.4) * 0.07;
+    this.rig.hairBack.rotation.z = Math.sin(elapsed * 2.9) * 0.045;
 
     this.rig.tassetFront.rotation.x = -0.06 - speedLift * 0.35 + windWave * 0.5;
     this.rig.tassetLeft.rotation.z = 0.04 + speedLift * 0.16 + Math.abs(windWave) * 0.5;

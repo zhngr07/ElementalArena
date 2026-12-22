@@ -87,3 +87,16 @@ test('PredictionReconciliationBuffer prunes acked inputs and replays unacked dis
   const clamped = pred.reconcile(31.0, 0, 1, 31.2);
   assert.ok(Math.hypot(clamped.x, clamped.z) <= 31.201);
 });
+
+test('RemoteSnapshotBuffer clamps extrapolated dash positions to arena bounds', () => {
+  const buf = new RemoteSnapshotBuffer();
+  const dashing = makeFighter(30.9, 0, 18, 0);
+  dashing.actionState = 'dodge';
+  buf.push(makeFighter(29.8, 0, 18, 0), 100);
+  buf.push(dashing, 133);
+
+  const sample = buf.sample(300);
+  assert.ok(sample !== null);
+  assert.ok(Math.hypot(sample.x, sample.z) <= 31.201);
+});
+

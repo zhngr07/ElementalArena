@@ -22,6 +22,8 @@ export class AudioEngine {
   private hasUserGesture = false;
   private wantsAmbientMusic = false;
   private wantsArenaAmbience = false;
+  private activeVoices = 0;
+  private readonly maxVoices = 14;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -407,6 +409,30 @@ export class AudioEngine {
     this.playImpact(true);
   }
 
+  playMatchStart(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const notes = [293.66, 440, 587.33];
+    notes.forEach((freq, idx) => {
+      if (this.activeVoices >= this.maxVoices) return;
+      this.activeVoices += 1;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      osc.connect(g).connect(this.sfxGain!);
+      osc.onended = () => {
+        this.activeVoices = Math.max(0, this.activeVoices - 1);
+      };
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+  }
+
   playMatchEnd(victory: boolean): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
@@ -434,6 +460,8 @@ export class AudioEngine {
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.sfxGain) return;
+    if (this.activeVoices >= this.maxVoices) return;
+    this.activeVoices += 1;
     const sampleCount = Math.floor(ctx.sampleRate * duration);
     const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
     const data = buffer.getChannelData(0);
@@ -456,6 +484,9 @@ export class AudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     src.connect(filter).connect(g).connect(this.sfxGain);
+    src.onended = () => {
+      this.activeVoices = Math.max(0, this.activeVoices - 1);
+    };
     src.start(now);
   }
 

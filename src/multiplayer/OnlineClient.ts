@@ -115,6 +115,8 @@ export class OnlineClient {
   private reconnectToken: string | null = null;
   private pingTimer: number | null = null;
   private reconnectTimer: number | null = null;
+  private reconnectAttempts = 0;
+  private readonly maxReconnectAttempts = 5;
   private lastPongAtMs = 0;
   private prevRttMs: number | null = null;
   private manualDisconnect = false;
@@ -319,20 +321,33 @@ export class OnlineClient {
       }
 
       const hadActiveMatch = Boolean(this.state.activeMatch && !this.state.matchResult);
-      this.patchState({
-        connectionStatus: hadActiveMatch ? 'reconnecting' : 'disconnected',
-        connectionError: hadActiveMatch
-          ? 'Connection interrupted — attempting to rejoin match...'
-          : 'Disconnected from multiplayer server.',
-        queueStatus: 'idle',
-      });
+      const canRetry =
+        hadActiveMatch &&
+        this.reconnectToken &&
+        this.latestHelloArgs &&
+        this.reconnectAttempts < this.maxReconnectAttempts;
 
-      if (hadActiveMatch && this.reconnectToken && this.latestHelloArgs) {
+      if (canRetry) {
+        this.reconnectAttempts += 1;
+        const backoffMs = [1000, 2000, 3500, 5000, 5000][Math.min(this.reconnectAttempts - 1, 4)];
+        this.patchState({
+          connectionStatus: 'reconnecting',
+          connectionError: `Connection interrupted — rejoining match (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})...`,
+          queueStatus: 'idle',
+        });
         this.reconnectTimer = window.setTimeout(() => {
           if (!this.manualDisconnect && this.latestHelloArgs) {
             this.connect(this.latestHelloArgs);
           }
-        }, 1600);
+        }, backoffMs);
+      } else {
+        this.patchState({
+          connectionStatus: 'disconnected',
+          connectionError: hadActiveMatch
+            ? 'Unable to rejoin match — connection lost.'
+            : 'Disconnected from multiplayer server.',
+          queueStatus: 'idle',
+        });
       }
     });
   }
@@ -341,6 +356,7 @@ export class OnlineClient {
     switch (msg.type) {
       case 'welcome':
         this.reconnectToken = msg.reconnectToken;
+        this.reconnectAttempts = 0;
         this.lastPongAtMs = performance.now();
         this.patchState({
           connectionStatus: 'connected',
@@ -603,6 +619,7 @@ export class OnlineClient {
     this.manualDisconnect = true;
     this.clearTimers();
     this.reconnectToken = null;
+    this.reconnectAttempts = 0;
     this.prevRttMs = null;
     if (this.ws) {
       try {

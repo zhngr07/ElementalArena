@@ -92,14 +92,23 @@ export class RemoteSnapshotBuffer {
       }
     }
 
-    // Small bounded extrapolation (max 95ms) when awaiting the next packet
+    // Small bounded extrapolation (tighter during dashes so remote fighters don't overshoot walls)
     const latest = this.samples[this.samples.length - 1];
-    const extraSec = Math.min(0.095, Math.max(0, (renderTime - latest.recvTimeMs) / 1000));
+    const maxExtraSec = latest.state.actionState === 'dodge' ? 0.065 : 0.095;
+    const extraSec = Math.min(maxExtraSec, Math.max(0, (renderTime - latest.recvTimeMs) / 1000));
+    let ex = latest.state.x + latest.state.vx * extraSec;
+    let ez = latest.state.z + latest.state.vz * extraSec;
+    const er = Math.hypot(ex, ez);
+    if (er > 31.2) {
+      const s = 31.2 / er;
+      ex *= s;
+      ez *= s;
+    }
     return {
       ...latest.state,
-      x: latest.state.x + latest.state.vx * extraSec,
+      x: ex,
       y: Math.max(0, latest.state.y + latest.state.vy * extraSec),
-      z: latest.state.z + latest.state.vz * extraSec,
+      z: ez,
     };
   }
 }

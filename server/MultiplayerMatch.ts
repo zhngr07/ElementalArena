@@ -45,6 +45,7 @@ interface ServerFighterRuntime {
   latestInput: NetInputPayload;
   bufferedJump: boolean;
   bufferedDodge: boolean;
+  bufferedDodgeTimer: number;
   bufferedLight: boolean;
   bufferedHeavy: boolean;
   bufferedAbilitySlot: ReturnType<typeof validateAbilitySlot>;
@@ -103,6 +104,8 @@ export class MultiplayerMatch {
   private disconnectedPlayerId: string | null = null;
   private pendingEvents: NetworkCombatEvent[] = [];
   private timerHandle: ReturnType<typeof setInterval> | null = null;
+  private lastTickNs: bigint | null = null;
+  private stepAccumulator = 0;
   private resultPayload: OnlineMatchResultPayload | null = null;
   private rematchVotes = new Set<string>();
   private disposed = false;
@@ -180,6 +183,7 @@ export class MultiplayerMatch {
       },
       bufferedJump: false,
       bufferedDodge: false,
+      bufferedDodgeTimer: 0,
       bufferedLight: false,
       bufferedHeavy: false,
       bufferedAbilitySlot: null,
@@ -222,6 +226,7 @@ export class MultiplayerMatch {
       f.smoothedSpeed = 0;
       f.bufferedJump = false;
       f.bufferedDodge = false;
+      f.bufferedDodgeTimer = 0;
       f.bufferedLight = false;
       f.bufferedHeavy = false;
       f.bufferedAbilitySlot = null;
@@ -247,9 +252,24 @@ export class MultiplayerMatch {
       });
     }
     this.broadcastSnapshot();
+    this.lastTickNs = process.hrtime.bigint();
+    this.stepAccumulator = 0;
     this.timerHandle = setInterval(() => {
-      this.stepSimulation(SERVER_DT);
-    }, Math.round(1000 / SERVER_TICK_RATE));
+      const nowNs = process.hrtime.bigint();
+      const elapsedSec =
+        this.lastTickNs !== null
+          ? Number(nowNs - this.lastTickNs) / 1_000_000_000
+          : SERVER_DT;
+      this.lastTickNs = nowNs;
+      // Clamp elapsed time to prevent spiral-of-death after event-loop stalls
+      this.stepAccumulator += Math.min(0.1, Math.max(0, elapsedSec));
+      let steps = 0;
+      while (this.stepAccumulator >= SERVER_DT && steps < 3) {
+        this.stepAccumulator -= SERVER_DT;
+        this.stepSimulation(SERVER_DT);
+        steps += 1;
+      }
+    }, 10);
   }
 
   hasPlayer(playerId: string): boolean {
@@ -272,6 +292,7 @@ export class MultiplayerMatch {
     if (!f || !f.identity.connected) return;
 
     const seq = Math.floor(clampFinite(raw.seq, 0, 1_000_000_000, f.lastProcessedSeq));
+    if (f.lastProcessedSeq > 0 && seq <= f.lastProcessedSeq) return;
     if (seq < f.lastProcessedSeq) return;
 
     let moveX = clampFinite(raw.moveX, -1, 1, 0);
@@ -303,7 +324,10 @@ export class MultiplayerMatch {
     f.lastProcessedSeq = seq;
 
     if (f.latestInput.jumpPressed) f.bufferedJump = true;
-    if (f.latestInput.dodgePressed) f.bufferedDodge = true;
+    if (f.latestInput.dodgePressed) {
+      f.bufferedDodge = true;
+      f.bufferedDodgeTimer = 0.16;
+    }
     if (f.latestInput.lightAttackPressed) f.bufferedLight = true;
     if (f.latestInput.heavyAttackPressed) f.bufferedHeavy = true;
     if (f.latestInput.abilitySlot) {
@@ -612,20 +636,26 @@ export class MultiplayerMatch {
     const wishZ = inp.moveZ;
     const wishLen = Math.hypot(wishX, wishZ);
 
-    // Dodge
-    if (f.bufferedDodge && !isCasting) {
-      f.bufferedDodge = false;
-      const dirX = wishLen > 0.1 ? wishX : Math.sin(c.yaw);
-      const dirZ = wishLen > 0.1 ? wishZ : Math.cos(c.yaw);
-      if (DodgeSystem.triggerDodge(c, dirX, dirZ)) {
-        this.pendingEvents.push({
-          kind: 'action_cue',
-          fighterId: f.playerId,
-          cue: 'dodge',
-        });
+    // Dodge with brief grace buffer so presses near the end of cast recovery execute reliably
+    if (f.bufferedDodge) {
+      f.bufferedDodgeTimer = Math.max(0, f.bufferedDodgeTimer - dt);
+      if (!isCasting) {
+        const dirX = wishLen > 0.1 ? wishX : Math.sin(c.yaw);
+        const dirZ = wishLen > 0.1 ? wishZ : Math.cos(c.yaw);
+        if (DodgeSystem.triggerDodge(c, dirX, dirZ)) {
+          f.bufferedDodge = false;
+          f.bufferedDodgeTimer = 0;
+          this.pendingEvents.push({
+            kind: 'action_cue',
+            fighterId: f.playerId,
+            cue: 'dodge',
+          });
+        } else if (f.bufferedDodgeTimer === 0) {
+          f.bufferedDodge = false;
+        }
+      } else if (f.bufferedDodgeTimer === 0) {
+        f.bufferedDodge = false;
       }
-    } else {
-      f.bufferedDodge = false;
     }
 
     // Jump

@@ -7,6 +7,7 @@ const _targetBox = new THREE.Box3();
 const _targetMin = new THREE.Vector3();
 const _targetMax = new THREE.Vector3();
 const _closestPt = new THREE.Vector3();
+const _sphereCenter = new THREE.Vector3();
 
 export const HitDetection = {
   /**
@@ -38,14 +39,12 @@ export const HitDetection = {
 
       // Sphere centered halfway along weapon reach for generous yet accurate 3D contact
       const centerDist = Math.max(0.5, hitbox.range - hitbox.radius * 0.65);
-      _attackerSphere.set(
-        new THREE.Vector3(
-          hitbox.originX + fwdX * centerDist,
-          hitbox.originY + 1.05,
-          hitbox.originZ + fwdZ * centerDist,
-        ),
-        hitbox.radius + 0.35,
+      _sphereCenter.set(
+        hitbox.originX + fwdX * centerDist,
+        hitbox.originY + 1.05,
+        hitbox.originZ + fwdZ * centerDist,
       );
+      _attackerSphere.set(_sphereCenter, hitbox.radius + 0.35);
 
       // Also verify fighter distance & forward facing arc
       const dx = target.x - hitbox.originX;
@@ -66,10 +65,8 @@ export const HitDetection = {
     }
 
     // Projectile, AoE Wave, Pillar, Dash, or Nova 3D Sphere vs Fighter Box3 intersection
-    _attackerSphere.set(
-      new THREE.Vector3(hitbox.originX, hitbox.originY, hitbox.originZ),
-      hitbox.radius,
-    );
+    _sphereCenter.set(hitbox.originX, hitbox.originY, hitbox.originZ);
+    _attackerSphere.set(_sphereCenter, hitbox.radius);
     if (!targetBox.intersectsSphere(_attackerSphere)) {
       return false;
     }

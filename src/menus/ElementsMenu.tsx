@@ -30,11 +30,11 @@ export function ElementsMenu({
     <div
       className="fixed inset-0 z-30 flex items-stretch justify-start p-3 sm:p-5 pointer-events-none ea-fade-in"
       style={{
-        background: `linear-gradient(90deg, rgba(8,11,17,0.95) 0%, rgba(8,11,17,0.88) 54%, rgba(8,11,17,0.18) 100%)`,
+        background: `linear-gradient(90deg, rgba(8,11,17,0.94) 0%, rgba(8,11,17,0.82) 48%, rgba(8,11,17,0.06) 100%)`,
       }}
     >
       <div
-        className="w-full max-w-3xl bg-[#0d1119]/96 border p-4 md:p-5 flex flex-col gap-3.5 max-h-full overflow-y-auto ea-scroll pointer-events-auto"
+        className="w-full max-w-2xl bg-[#0d1119]/96 border p-4 md:p-5 flex flex-col gap-3 max-h-full overflow-y-auto ea-scroll pointer-events-auto shadow-2xl"
         style={{ borderColor: `${active.primaryHex}66` }}
       >
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-2.5">
