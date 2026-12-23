@@ -70,6 +70,10 @@ export class KeyboardInput {
   private heavyAttackBufferTimer = 0;
   private abilityBufferSlot: AbilitySlot | null = null;
   private abilityBufferTimer = 0;
+  private trapBufferTimer = 0;
+  private decoyBufferTimer = 0;
+  private awakeningBufferTimer = 0;
+  private ultimateBufferTimer = 0;
 
   setKeyBindings(bindings?: Partial<KeyBindings>): void {
     this.bindings = resolveKeyBindings(bindings);
@@ -105,6 +109,14 @@ export class KeyboardInput {
       } else if (code === this.bindings.abilityF) {
         this.abilityBufferSlot = 'F';
         this.abilityBufferTimer = 0.14;
+      } else if (code === this.bindings.trap) {
+        this.trapBufferTimer = 0.18;
+      } else if (code === this.bindings.decoy) {
+        this.decoyBufferTimer = 0.18;
+      } else if (code === this.bindings.awakening) {
+        this.awakeningBufferTimer = 0.2;
+      } else if (code === this.bindings.ultimate) {
+        this.ultimateBufferTimer = 0.2;
       }
     }
   }
@@ -120,6 +132,10 @@ export class KeyboardInput {
     this.heavyAttackBufferTimer = 0;
     this.abilityBufferSlot = null;
     this.abilityBufferTimer = 0;
+    this.trapBufferTimer = 0;
+    this.decoyBufferTimer = 0;
+    this.awakeningBufferTimer = 0;
+    this.ultimateBufferTimer = 0;
   }
 
   tick(dt: number): void {
@@ -127,6 +143,10 @@ export class KeyboardInput {
     this.dodgeBufferTimer = Math.max(0, this.dodgeBufferTimer - dt);
     this.heavyAttackBufferTimer = Math.max(0, this.heavyAttackBufferTimer - dt);
     this.abilityBufferTimer = Math.max(0, this.abilityBufferTimer - dt);
+    this.trapBufferTimer = Math.max(0, this.trapBufferTimer - dt);
+    this.decoyBufferTimer = Math.max(0, this.decoyBufferTimer - dt);
+    this.awakeningBufferTimer = Math.max(0, this.awakeningBufferTimer - dt);
+    this.ultimateBufferTimer = Math.max(0, this.ultimateBufferTimer - dt);
     if (this.abilityBufferTimer === 0) {
       this.abilityBufferSlot = null;
     }
@@ -188,5 +208,28 @@ export class KeyboardInput {
   consumeAbility(): void {
     this.abilityBufferTimer = 0;
     this.abilityBufferSlot = null;
+  }
+
+  isTrapBuffered(): boolean {
+    return this.trapBufferTimer > 0;
+  }
+
+  isDecoyBuffered(): boolean {
+    return this.decoyBufferTimer > 0;
+  }
+
+  isAwakeningBuffered(): boolean {
+    return this.awakeningBufferTimer > 0;
+  }
+
+  isUltimateBuffered(): boolean {
+    return this.ultimateBufferTimer > 0;
+  }
+
+  consumeEvolutionActions(): void {
+    this.trapBufferTimer = 0;
+    this.decoyBufferTimer = 0;
+    this.awakeningBufferTimer = 0;
+    this.ultimateBufferTimer = 0;
   }
 }

@@ -105,6 +105,10 @@ export const DEFAULT_KEYBINDINGS: KeyBindings = {
   abilityE: 'KeyE',
   abilityR: 'KeyR',
   abilityF: 'KeyF',
+  trap: 'KeyT',
+  decoy: 'KeyG',
+  awakening: 'KeyC',
+  ultimate: 'KeyX',
   pause: 'Tab',
 };
 
@@ -119,6 +123,10 @@ export const DEFAULT_TOUCH_BUTTON_POSITIONS: Record<TouchButtonId, TouchButtonPo
   block: { xPct: 80, yPct: 83 },
   heavy: { xPct: 88, yPct: 77 },
   light: { xPct: 93, yPct: 88 },
+  trap: { xPct: 60, yPct: 66 },
+  decoy: { xPct: 60, yPct: 54 },
+  awakening: { xPct: 74, yPct: 45 },
+  ultimate: { xPct: 84, yPct: 43 },
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {

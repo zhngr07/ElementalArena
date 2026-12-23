@@ -9,6 +9,8 @@ import { ElementalCollisionSystem } from './ElementalCollisionSystem.ts';
 import { ElementalCooldownManager } from './ElementalCooldownManager.ts';
 import { ElementalInteractionManager } from './ElementalInteractionManager.ts';
 import { ElementalPhysics } from './ElementalPhysics.ts';
+import { ElementalTerrainSystem } from './ElementalTerrainSystem.ts';
+import { EnvironmentalReactionSystem } from './EnvironmentalReactionSystem.ts';
 import type {
   ActiveElementalInstance,
   ElementalStepOutput,
@@ -34,6 +36,7 @@ export interface BeginCastResult {
 export class ElementalAbilityManager {
   private activeInstances: ActiveElementalInstance[] = [];
   private environmentZones: EnvironmentZone[] = [];
+  private reactionSystem = new EnvironmentalReactionSystem();
   private nextInstanceId = 1;
   private nextZoneId = 50000;
 
@@ -42,7 +45,17 @@ export class ElementalAbilityManager {
     const removedZoneIds = this.environmentZones.map((z) => z.id);
     this.activeInstances = [];
     this.environmentZones = [];
+    this.reactionSystem.clear();
     return { removedInstanceIds, removedZoneIds };
+  }
+
+  injectExternalZone(zone: Omit<EnvironmentZone, 'id'>): EnvironmentZone {
+    const created: EnvironmentZone = {
+      id: this.nextZoneId++,
+      ...zone,
+    };
+    this.environmentZones.push(created);
+    return created;
   }
 
   getActiveInstances(): readonly ActiveElementalInstance[] {
@@ -180,6 +193,8 @@ export class ElementalAbilityManager {
         slowFactor: ability.envMarkType === 'frost' ? 0.82 : undefined,
         ownerTeam: caster.team,
         sourceAbilityId: ability.id,
+        isWindCorridor: ability.id === 'tornado' || ability.id === 'air_blast',
+        chainDepth: 0,
       };
       this.environmentZones.push(zone);
     }
@@ -277,13 +292,15 @@ export class ElementalAbilityManager {
           maxLife: 3.4,
           ownerTeam: inst.ownerTeam,
           sourceAbilityId: inst.ability.id,
+          isWindCorridor: inst.ability.id === 'tornado',
+          chainDepth: 0,
         };
         this.environmentZones.push(trailZone);
         spawnedZones.push(trailZone);
       }
     }
 
-    // 3. Detect & trigger cross-elemental interactions
+    // 3. Detect & trigger cross-elemental interactions + bounded reaction chains
     const { interactions, spawnedZones: interactionZones } = ElementalInteractionManager.detectAndTrigger(
       this.activeInstances,
       this.environmentZones,
@@ -294,6 +311,32 @@ export class ElementalAbilityManager {
       this.environmentZones.push(iz);
       spawnedZones.push(iz);
     }
+
+    const chainResults = this.reactionSystem.stepChains(
+      this.environmentZones,
+      () => this.nextZoneId++,
+      dt,
+    );
+    for (const ch of chainResults) {
+      if (ch.spawnedZone) spawnedZones.push(ch.spawnedZone);
+      interactions.push({
+        type: ch.interactionType,
+        label: ch.label,
+        x: ch.x,
+        y: 0.35,
+        z: ch.z,
+        radius: ch.radius,
+        duration: 3.6,
+        primaryElement: ch.primaryElement,
+        secondaryElement: ch.secondaryElement,
+        bonusDamage: 0,
+      });
+    }
+
+    // Apply wind corridor & drifting cloud terrain physics + active zone cap
+    ElementalTerrainSystem.stepTerrainPhysics(dt, this.environmentZones, fighters, this.activeInstances);
+    ElementalTerrainSystem.enforceCap(this.environmentZones, removedZoneIds);
+
     if (interactions.length > 0) {
       cameraTrauma = Math.max(cameraTrauma, 0.28);
     }

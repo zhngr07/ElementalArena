@@ -17,6 +17,10 @@ const ALL_CONTROL_IDS: TouchButtonId[] = [
   'E',
   'R',
   'F',
+  'trap',
+  'decoy',
+  'awakening',
+  'ultimate',
   'jump',
   'dodge',
   'block',
@@ -65,6 +69,14 @@ export const MobileControlEditor: React.FC<MobileControlEditorProps> = ({
         return t.touch.heavy;
       case 'light':
         return t.touch.attack;
+      case 'trap':
+        return t.touch.trap;
+      case 'decoy':
+        return t.touch.decoy;
+      case 'awakening':
+        return t.touch.awakening;
+      case 'ultimate':
+        return t.touch.ultimate;
       default:
         return id;
     }
@@ -73,8 +85,9 @@ export const MobileControlEditor: React.FC<MobileControlEditorProps> = ({
   const getSize = (id: TouchButtonId): number => {
     if (id === 'joystick') return Math.round(108 * scale);
     if (id === 'light') return Math.round(62 * scale);
-    if (id === 'heavy' || id === 'block' || id === 'dodge') return Math.round(50 * scale);
-    return Math.round(46 * scale);
+    if (id === 'ultimate') return Math.round(54 * scale);
+    if (id === 'heavy' || id === 'block' || id === 'dodge' || id === 'awakening') return Math.round(50 * scale);
+    return Math.round(44 * scale);
   };
 
   const updatePointerPos = (id: TouchButtonId, clientX: number, clientY: number) => {

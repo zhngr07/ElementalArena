@@ -35,13 +35,20 @@ import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
 import { InputManager } from '../controls/InputManager';
 import { ParticleSystem } from '../effects/ParticleSystem';
 import { ElementalVFXManager } from '../effects/ElementalVFXManager';
+import { EvolutionVFXManager } from '../effects/EvolutionVFXManager';
 import { AudioEngine } from '../audio/AudioEngine';
 import { CombatFeedback } from '../combat/CombatFeedback';
 import { CombatManager } from '../combat/CombatManager';
+import { CombatEventSystem } from '../combat/CombatEventSystem';
+import { EVOLUTION_CONFIG } from '../combat/EvolutionConfig';
 import type { DamageEvent } from '../combat/CombatTypes';
 import { ABILITY_DEFINITIONS } from '../abilities/AbilityRegistry';
 import { ELEMENT_DEFINITIONS, ELEMENT_ORDER } from '../elements/ElementDefinitions';
 import { ElementalAbilityManager } from '../elements/ElementalAbilityManager';
+import { ElementalTrapSystem } from '../elements/ElementalTrapSystem';
+import { ElementalDecoySystem } from '../elements/ElementalDecoySystem';
+import { ElementalAwakeningSystem } from '../elements/ElementalAwakeningSystem';
+import { UltimateAbilitySystem } from '../elements/UltimateAbilitySystem';
 import { getCosmeticById } from '../store/EconomyStore';
 import {
   MULTIPLAYER_ARENAS,
@@ -76,7 +83,11 @@ export class GameEngine {
   private physics: PhysicsWorld;
   private particles: ParticleSystem;
   private elementalVfx: ElementalVFXManager;
+  private evolutionVfx: EvolutionVFXManager;
   private elementalManager: ElementalAbilityManager;
+  private trapSystem = new ElementalTrapSystem();
+  private decoySystem = new ElementalDecoySystem();
+  private evolutionEvents = new CombatEventSystem();
   readonly audio: AudioEngine;
   private cameraRig: ThirdPersonCamera;
   readonly input: InputManager;
@@ -217,6 +228,7 @@ export class GameEngine {
       this.isSoftwareGl,
     );
     this.elementalManager = new ElementalAbilityManager();
+    this.evolutionVfx = new EvolutionVFXManager(this.scene, this.assets);
     this.audio = new AudioEngine();
     this.cameraRig = new ThirdPersonCamera(this.camera);
 
@@ -1015,7 +1027,7 @@ export class GameEngine {
       const meleeAndQueuedEvents = this.combatManager.step(dt, this.mode === 'training');
       this.processDamageEvents(meleeAndQueuedEvents);
 
-      // Interactive destructible arena props check (melee + projectiles)
+      // Interactive destructible arena props check (melee + projectiles + element reactions)
       const propDestroyEvents = this.arena.props.step(
         dt,
         this.totalElapsed,
@@ -1027,9 +1039,101 @@ export class GameEngine {
         this.propsDestroyed += 1;
         this.audio.playPropBreak();
         this.particles.emitPropShatter(pEv.prop.x, 0.3, pEv.prop.z, pEv.prop.elementAffinity);
+        this.evolutionVfx.emitDebrisBurst(pEv.prop.x, 0.3, pEv.prop.z, pEv.triggerElement ?? pEv.prop.elementAffinity);
         this.cameraRig.addTrauma(0.18);
+        if (pEv.spawnedZoneKind === 'heated_stone') {
+          const z = this.elementalManager.injectExternalZone({
+            element: 'fire',
+            markKind: 'cracks',
+            x: pEv.prop.x,
+            z: pEv.prop.z,
+            yaw: 0,
+            radius: EVOLUTION_CONFIG.destructibles.fireHeatBoulderRadius,
+            life: EVOLUTION_CONFIG.destructibles.fireHeatBoulderDuration,
+            maxLife: EVOLUTION_CONFIG.destructibles.fireHeatBoulderDuration,
+            damagePerSecond: EVOLUTION_CONFIG.terrain.heatedGroundDps,
+            isInteractionZone: true,
+            interactionType: 'magma_stone',
+            chainDepth: 1,
+          });
+          this.elementalVfx.spawnEnvironmentZone(z);
+        } else if (pEv.spawnedZoneKind === 'wet') {
+          const z = this.elementalManager.injectExternalZone({
+            element: 'water',
+            markKind: 'wet',
+            x: pEv.prop.x,
+            z: pEv.prop.z,
+            yaw: 0,
+            radius: EVOLUTION_CONFIG.destructibles.waterWetRadius,
+            life: EVOLUTION_CONFIG.destructibles.waterWetDuration,
+            maxLife: EVOLUTION_CONFIG.destructibles.waterWetDuration,
+            chainDepth: 0,
+          });
+          this.elementalVfx.spawnEnvironmentZone(z);
+        }
         if (pEv.destroyerId === this.player.id) {
+          UltimateAbilitySystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perPropBreakUltimate);
           this.pushBanner('ARENA OBJECT SHATTERED (+12 EN)', 'info', pEv.prop.elementAffinity, 1.3);
+        }
+      }
+
+      // Combat Evolution 1.2 local player actions (Trap T, Decoy G, Awakening C, Ultimate X)
+      if (inputSnap.trapBuffered) {
+        const res = this.trapSystem.placeTrap(this.player.combat, this.cameraRig.yaw);
+        if (res.ok && res.trap) {
+          this.audio.playTrapPlace(res.trap.element);
+          this.evolutionEvents.emit({ kind: 'trap_placed', trapId: res.trap.id, ownerId: this.player.id, element: res.trap.element, trapKind: res.trap.kind, x: res.trap.x, z: res.trap.z });
+          this.pushBanner(`${EVOLUTION_CONFIG.traps[res.trap.element].name.toUpperCase()} SET`, 'info', res.trap.element, 1.2);
+        }
+      }
+      if (inputSnap.decoyBuffered) {
+        const res = this.decoySystem.spawnDecoy(this.player.combat, this.cameraRig.yaw);
+        if (res.ok && res.decoy) {
+          this.audio.playDecoySpawn();
+          this.evolutionEvents.emit({ kind: 'decoy_spawned', decoyId: res.decoy.id, ownerId: this.player.id, element: res.decoy.element, x: res.decoy.x, z: res.decoy.z, yaw: res.decoy.yaw });
+          this.pushBanner(`${EVOLUTION_CONFIG.decoys[res.decoy.element].name.toUpperCase()}!`, 'info', res.decoy.element, 1.1);
+        }
+      }
+      if (inputSnap.awakeningBuffered) {
+        const awk = ElementalAwakeningSystem.activate(this.player.combat);
+        if (awk.started && awk.name) {
+          this.audio.playAwakeningStart(this.player.combat.element);
+          this.cameraRig.addTrauma(0.32);
+          this.evolutionEvents.emit({ kind: 'awakening_started', fighterId: this.player.id, element: this.player.combat.element, name: awk.name });
+          this.pushBanner(`${awk.name.toUpperCase()}!`, 'interaction', this.player.combat.element, 1.9);
+        }
+      }
+      if (inputSnap.ultimateBuffered) {
+        const ult = UltimateAbilitySystem.activate(this.player.combat);
+        if (ult.started && ult.ultimateId && ult.name) {
+          this.audio.playUltimate(this.player.combat.element);
+          this.cameraRig.addTrauma(0.45);
+          this.evolutionEvents.emit({ kind: 'ultimate_started', fighterId: this.player.id, element: this.player.combat.element, ultimateId: ult.ultimateId, name: ult.name, x: this.player.body.x, z: this.player.body.z });
+          this.pushBanner(`${ult.name.toUpperCase()}!`, 'interaction', this.player.combat.element, 2.1);
+        }
+      }
+      if (inputSnap.trapBuffered || inputSnap.decoyBuffered || inputSnap.awakeningBuffered || inputSnap.ultimateBuffered) {
+        this.input.consumeEvolutionActions();
+      }
+
+      // Light tactical AI Evolution usage in non-training duels
+      if (this.mode !== 'training' && this.opponent.combat.hp > 0) {
+        const aiDist = Math.hypot(this.player.body.x - this.opponent.body.x, this.player.body.z - this.opponent.body.z);
+        if (UltimateAbilitySystem.canActivate(this.opponent.combat) && aiDist < 9.0) {
+          const ult = UltimateAbilitySystem.activate(this.opponent.combat);
+          if (ult.started && ult.name) {
+            this.audio.playUltimate(this.opponent.combat.element);
+            this.pushBanner(`ENEMY ${ult.name.toUpperCase()}!`, 'warn', this.opponent.combat.element, 1.9);
+          }
+        } else if (ElementalAwakeningSystem.canActivate(this.opponent.combat) && aiDist < 12.0) {
+          const awk = ElementalAwakeningSystem.activate(this.opponent.combat);
+          if (awk.started && awk.name) {
+            this.audio.playAwakeningStart(this.opponent.combat.element);
+            this.pushBanner(`ENEMY ${awk.name.toUpperCase()}!`, 'warn', this.opponent.combat.element, 1.6);
+          }
+        } else if ((this.opponent.combat.trapCooldown ?? 0) <= 0 && aiDist < 6.5 && this.opponent.combat.energy >= 45) {
+          const aim = Math.atan2(this.player.body.x - this.opponent.body.x, this.player.body.z - this.opponent.body.z);
+          this.trapSystem.placeTrap(this.opponent.combat, aim);
         }
       }
 
@@ -1064,7 +1168,10 @@ export class GameEngine {
       }
       for (const inter of elemOut.interactions) {
         this.interactionsTriggered += 1;
+        this.audio.playReaction(inter.primaryElement);
         this.elementalVfx.triggerInteractionBurst(inter);
+        ElementalAwakeningSystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perReactionAwakening * 0.5);
+        UltimateAbilitySystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perReactionUltimate * 0.5);
         this.pushBanner(`${inter.label}!`, 'interaction', inter.primaryElement, 2.0);
       }
       for (const blocked of elemOut.blockedProjectiles) {
@@ -1078,6 +1185,44 @@ export class GameEngine {
         this.cameraRig.addTrauma(elemOut.cameraTrauma);
       }
       this.processDamageEvents(elemOut.damageEvents);
+
+      // Step Evolution 1.2 Awakening, Traps, Decoys, and Signature Ultimates
+      const allCombat = [this.player.combat, this.opponent.combat];
+      for (const c of allCombat) {
+        const awkEnd = ElementalAwakeningSystem.step(c, dt);
+        if (awkEnd.ended && c.id === this.player.id) {
+          this.audio.playAwakeningEnd();
+        }
+      }
+      const trapRes = this.trapSystem.step(dt, allCombat, this.elementalManager.getActiveInstances());
+      for (const trig of trapRes.triggered) {
+        this.audio.playTrapTrigger(trig.trap.element);
+        this.particles.emitElementalImpact(trig.trap.x, 0.6, trig.trap.z, trig.trap.element, 1.3);
+        const owner = allCombat.find((c) => c.id === trig.trap.ownerId);
+        if (owner) {
+          UltimateAbilitySystem.chargeMeter(owner, EVOLUTION_CONFIG.meterCharge.perTrapTriggerUltimate, trig.victimId, this.totalElapsed);
+          ElementalAwakeningSystem.chargeMeter(owner, EVOLUTION_CONFIG.meterCharge.perReactionAwakening * 0.7, trig.victimId, this.totalElapsed);
+        }
+        this.pushBanner(`${EVOLUTION_CONFIG.traps[trig.trap.element].name.toUpperCase()} TRIGGERED!`, 'hit', trig.trap.element, 1.2);
+      }
+      this.decoySystem.step(dt);
+
+      const ultOut = UltimateAbilitySystem.stepAll(allCombat, dt);
+      for (const act of ultOut.enteredActive) {
+        this.evolutionVfx.spawnUltimateCinematic(act.ultimateId, act.element, act.x, act.z, act.radius, EVOLUTION_CONFIG.ultimates[act.element].activeSec);
+        this.particles.emitShockwave(act.x, 0.06, act.z, act.element, act.radius, 0.75);
+      }
+      if (ultOut.cameraTrauma > 0) this.cameraRig.addTrauma(ultOut.cameraTrauma);
+      for (const hit of ultOut.hits) {
+        this.particles.emitElementalImpact(hit.x, hit.y, hit.z, hit.element, 1.25);
+        this.lastHitTimestamp = this.totalElapsed;
+      }
+
+      this.evolutionVfx.syncTraps(this.trapSystem.getActiveTraps(), this.totalElapsed);
+      this.evolutionVfx.syncDecoys(this.decoySystem.getActiveDecoys(), this.totalElapsed);
+      this.evolutionVfx.syncAwakeningAura(this.player.id, Boolean(this.player.combat.awakenedActive), this.player.combat.element, this.player.body.x, this.player.body.y, this.player.body.z, this.totalElapsed);
+      this.evolutionVfx.syncAwakeningAura(this.opponent.id, Boolean(this.opponent.combat.awakenedActive), this.opponent.combat.element, this.opponent.body.x, this.opponent.body.y, this.opponent.body.z, this.totalElapsed);
+      this.evolutionVfx.update(dt);
 
       for (const id of elemOut.removedInstanceIds) {
         this.elementalVfx.removeAbilityVisual(id);
@@ -1391,11 +1536,26 @@ export class GameEngine {
         this.screenFlashTimer = 0.22;
       }
       if (ev.perfectBlock && ev.targetId === this.player.id) {
+        ElementalAwakeningSystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseAwakening, ev.attackerId, this.totalElapsed);
+        UltimateAbilitySystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseUltimate, ev.attackerId, this.totalElapsed);
         this.pushBanner('PERFECT BLOCK! COUNTER READY', 'interaction', this.player.combat.element, 1.2);
       } else if (ev.perfectDodge && ev.targetId === this.player.id) {
+        ElementalAwakeningSystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseAwakening, ev.attackerId, this.totalElapsed);
+        UltimateAbilitySystem.chargeMeter(this.player.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseUltimate, ev.attackerId, this.totalElapsed);
         this.pushBanner('PERFECT DODGE! COUNTER READY', 'interaction', this.player.combat.element, 1.2);
       } else if (ev.isCounter && ev.attackerId === this.player.id) {
         this.pushBanner('COUNTERSTRIKE!', 'hit', this.player.combat.element, 1.15);
+      }
+
+      if (ev.appliedDamage > 0 && !ev.dodged) {
+        const attackerC = ev.attackerId === this.player.id ? this.player.combat : this.opponent.combat;
+        const defenderC = ev.targetId === this.player.id ? this.player.combat : this.opponent.combat;
+        const ultAmt = EVOLUTION_CONFIG.meterCharge.perHitDealtUltimate + (ev.isHeavy ? EVOLUTION_CONFIG.meterCharge.perHeavyHitBonusUltimate : 0);
+        ElementalAwakeningSystem.chargeMeter(attackerC, EVOLUTION_CONFIG.meterCharge.perHitDealtAwakening, ev.targetId, this.totalElapsed);
+        UltimateAbilitySystem.chargeMeter(attackerC, ultAmt, ev.targetId, this.totalElapsed);
+        const defAmt = ev.appliedDamage * EVOLUTION_CONFIG.meterCharge.perDamageTakenRatio;
+        ElementalAwakeningSystem.chargeMeter(defenderC, defAmt);
+        UltimateAbilitySystem.chargeMeter(defenderC, defAmt);
       }
 
       if (ev.attackerId === this.player.id && !ev.dodged && !ev.blocked) {
@@ -1414,6 +1574,10 @@ export class GameEngine {
 
   private clearActiveEffects(): void {
     this.elementalManager.clear();
+    this.trapSystem.clear();
+    this.decoySystem.clear();
+    this.evolutionEvents.clear();
+    this.evolutionVfx.clear();
     this.elementalVfx.clearAll();
   }
 
@@ -1497,14 +1661,18 @@ export class GameEngine {
       this.player.syncCombatKinematics();
     }
 
-    // Send input packets at ~30 Hz, or immediately when any combat/jump/dodge action fires
+    // Send input packets at ~30 Hz, or immediately when any combat/jump/dodge/evolution action fires
     const hasEdgeAction =
       canControl &&
       (inputSnap.jumpBuffered ||
         inputSnap.dodgeBuffered ||
         inputSnap.lightAttackBuffered ||
         inputSnap.heavyAttackBuffered ||
-        inputSnap.abilityBuffered !== null);
+        inputSnap.abilityBuffered !== null ||
+        inputSnap.trapBuffered ||
+        inputSnap.decoyBuffered ||
+        inputSnap.awakeningBuffered ||
+        inputSnap.ultimateBuffered);
 
     this.onlineInputSendTimer += dt;
     if (this.onlineClient && (hasEdgeAction || this.onlineInputSendTimer >= 0.033)) {
@@ -1522,6 +1690,10 @@ export class GameEngine {
         lightAttackPressed: canControl && inputSnap.lightAttackBuffered,
         heavyAttackPressed: canControl && inputSnap.heavyAttackBuffered,
         abilitySlot: canControl ? inputSnap.abilityBuffered : null,
+        trapPressed: canControl && inputSnap.trapBuffered,
+        decoyPressed: canControl && inputSnap.decoyBuffered,
+        awakeningPressed: canControl && inputSnap.awakeningBuffered,
+        ultimatePressed: canControl && inputSnap.ultimateBuffered,
         aimYaw: pred.aimYaw,
         facingYaw: this.player.yaw,
       });
@@ -1539,6 +1711,9 @@ export class GameEngine {
       if (inputSnap.dodgeBuffered) this.input.consumeDodge();
       if (inputSnap.lightAttackBuffered || inputSnap.heavyAttackBuffered) this.input.consumeAttack();
       if (inputSnap.abilityBuffered) this.input.consumeAbility();
+      if (inputSnap.trapBuffered || inputSnap.decoyBuffered || inputSnap.awakeningBuffered || inputSnap.ultimateBuffered) {
+        this.input.consumeEvolutionActions();
+      }
     } else if (canControl && Math.hypot(this.player.body.vx, this.player.body.vz) > 0.1) {
       // Tag un-sent local movement with the upcoming packet seq so server ack of onlineInputSeq doesn't prematurely prune it
       this.onlinePredBuffer.record({
@@ -1562,7 +1737,19 @@ export class GameEngine {
         this.onlineLatestSnapshot.activeInstances,
         this.onlineLatestSnapshot.zones,
       );
+      if (this.onlineLatestSnapshot.traps) {
+        this.evolutionVfx.syncTraps(
+          this.onlineLatestSnapshot.traps.map((t) => ({ ...t, element: t.element })),
+          this.totalElapsed,
+        );
+      }
+      if (this.onlineLatestSnapshot.decoys) {
+        this.evolutionVfx.syncDecoys(this.onlineLatestSnapshot.decoys, this.totalElapsed);
+      }
     }
+    this.evolutionVfx.syncAwakeningAura(this.player.id, Boolean(this.player.combat.awakenedActive), this.player.combat.element, this.player.body.x, this.player.body.y, this.player.body.z, this.totalElapsed);
+    this.evolutionVfx.syncAwakeningAura(this.opponent.id, Boolean(this.opponent.combat.awakenedActive), this.opponent.combat.element, this.opponent.body.x, this.opponent.body.y, this.opponent.body.z, this.totalElapsed);
+    this.evolutionVfx.update(dt);
     this.particles.update(dt);
 
     const pSpeed = Math.hypot(this.player.body.vx, this.player.body.vz);
@@ -1694,10 +1881,61 @@ export class GameEngine {
       this.propsDestroyed += 1;
       this.audio.playPropBreak();
       this.particles.emitPropShatter(ev.x, 0.3, ev.z, ev.elementAffinity);
+      this.evolutionVfx.emitDebrisBurst(ev.x, 0.3, ev.z, ev.elementAffinity);
       this.cameraRig.addTrauma(0.18);
       if (ev.destroyerId === this.onlineLocalPlayerId) {
         this.pushBanner('ARENA OBJECT SHATTERED (+12 EN)', 'info', ev.elementAffinity, 1.3);
       }
+      return;
+    }
+
+    if (ev.kind === 'trap_placed') {
+      this.audio.playTrapPlace(ev.element);
+      return;
+    }
+
+    if (ev.kind === 'trap_triggered') {
+      this.audio.playTrapTrigger(ev.element);
+      this.particles.emitElementalImpact(ev.x, 0.6, ev.z, ev.element, 1.3);
+      this.pushBanner(`${EVOLUTION_CONFIG.traps[ev.element].name.toUpperCase()} TRIGGERED!`, 'hit', ev.element, 1.2);
+      return;
+    }
+
+    if (ev.kind === 'decoy_spawned') {
+      this.audio.playDecoySpawn();
+      return;
+    }
+
+    if (ev.kind === 'awakening_started') {
+      this.audio.playAwakeningStart(ev.element);
+      this.cameraRig.addTrauma(0.32);
+      const isMe = ev.fighterId === this.onlineLocalPlayerId;
+      this.pushBanner(isMe ? `${ev.name.toUpperCase()}!` : `ENEMY ${ev.name.toUpperCase()}!`, isMe ? 'interaction' : 'warn', ev.element, 1.9);
+      return;
+    }
+
+    if (ev.kind === 'awakening_ended') {
+      if (ev.fighterId === this.onlineLocalPlayerId) this.audio.playAwakeningEnd();
+      return;
+    }
+
+    if (ev.kind === 'ultimate_started') {
+      this.audio.playUltimate(ev.element);
+      this.cameraRig.addTrauma(0.45);
+      const isMe = ev.fighterId === this.onlineLocalPlayerId;
+      this.pushBanner(isMe ? `${ev.name.toUpperCase()}!` : `ENEMY ${ev.name.toUpperCase()}!`, isMe ? 'interaction' : 'warn', ev.element, 2.0);
+      return;
+    }
+
+    if (ev.kind === 'ultimate_active') {
+      this.evolutionVfx.spawnUltimateCinematic(ev.ultimateId as 'inferno_ascension', ev.element, ev.x, ev.z, ev.radius, EVOLUTION_CONFIG.ultimates[ev.element].activeSec);
+      this.particles.emitShockwave(ev.x, 0.06, ev.z, ev.element, ev.radius, 0.75);
+      this.cameraRig.addTrauma(EVOLUTION_CONFIG.ultimates[ev.element].cameraTrauma);
+      return;
+    }
+
+    if (ev.kind === 'ultimate_hit') {
+      this.particles.emitElementalImpact(ev.x, ev.y, ev.z, ev.element, 1.25);
       return;
     }
 
@@ -1814,6 +2052,9 @@ export class GameEngine {
       damageEvents: this.settings.showDamageNumbers ? [...this.damagePopups] : [],
       feedbackBanner: this.feedbackBanner,
       activeInteractions: Array.from(new Set(activeInteractions)),
+      activeTerrainCount: rawZones.length,
+      activeTrapCount: this.mode === 'online' ? (this.onlineLatestSnapshot?.traps?.length ?? 0) : this.trapSystem.getActiveTraps().length,
+      activeDecoyCount: this.mode === 'online' ? (this.onlineLatestSnapshot?.decoys?.length ?? 0) : this.decoySystem.getActiveDecoys().length,
       introActive: this.introTimer > 0,
       introTimer: Number(this.introTimer.toFixed(1)),
       aiPersonality: this.aiPersonality,
@@ -1852,6 +2093,7 @@ export class GameEngine {
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
     this.clearActiveEffects();
+    this.evolutionVfx.dispose();
     this.arena.dispose();
     this.input.dispose();
     this.physics.dispose();

@@ -214,6 +214,10 @@ export interface TranslationDictionary {
         abilityE: string;
         abilityR: string;
         abilityF: string;
+        trap: string;
+        decoy: string;
+        awakening: string;
+        ultimate: string;
         pause: string;
       };
     };
@@ -261,6 +265,10 @@ export interface TranslationDictionary {
     block: string;
     heavy: string;
     attack: string;
+    trap: string;
+    decoy: string;
+    awakening: string;
+    ultimate: string;
     joystick: string;
     lookArea: string;
   };

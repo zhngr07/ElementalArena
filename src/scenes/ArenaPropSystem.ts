@@ -6,6 +6,7 @@ import type { AssetFactory } from '../engine/AssetFactory';
 import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
 import type { NetworkPropSync } from '../../shared/multiplayerProtocol';
 import { SHARED_INITIAL_PROPS } from '../../shared/ArenaConfigs';
+import { EVOLUTION_CONFIG } from '../combat/EvolutionConfig';
 
 interface ManagedPropMesh {
   prop: ArenaDestructibleProp;
@@ -17,6 +18,8 @@ interface ManagedPropMesh {
 export interface PropDestroyEvent {
   prop: ArenaDestructibleProp;
   destroyerId?: string;
+  triggerElement?: ElementId;
+  spawnedZoneKind?: 'heated_stone' | 'wet' | 'dust';
 }
 
 const INITIAL_PROPS = SHARED_INITIAL_PROPS;
@@ -229,7 +232,24 @@ export class ArenaPropSystem {
         if (dist <= inst.radius + m.prop.radius + 0.35) {
           seen.add(inst.hitbox.attackInstanceId);
           const owner = fighters.find((f) => f.id === inst.ownerId);
-          this.damageProp(m, inst.hitbox.damage, owner, allowRespawn, destroyedEvents);
+          const earthBonus =
+            inst.element === 'earth' && m.prop.kind === 'boulder'
+              ? EVOLUTION_CONFIG.destructibles.earthVsBoulderMultiplier
+              : 1.0;
+          this.damageProp(m, inst.hitbox.damage * earthBonus, owner, allowRespawn, destroyedEvents, inst.element);
+          if (inst.element === 'air') {
+            // Air blasts scatter nearby fighters when hitting loose environmental props
+            for (const f of fighters) {
+              if (f.hp <= 0 || f.id === inst.ownerId) continue;
+              const d = Math.hypot(f.x - m.prop.x, f.z - m.prop.z);
+              if (d <= EVOLUTION_CONFIG.destructibles.airPushRadius) {
+                const nx = (f.x - m.prop.x) / (d || 1);
+                const nz = (f.z - m.prop.z) / (d || 1);
+                f.knockbackVx += nx * EVOLUTION_CONFIG.destructibles.airPushForce * 0.55;
+                f.knockbackVz += nz * EVOLUTION_CONFIG.destructibles.airPushForce * 0.55;
+              }
+            }
+          }
           if (inst.ability.collisionBehavior === 'projectile_single') {
             inst.life = 0;
           }
@@ -247,6 +267,7 @@ export class ArenaPropSystem {
     attacker: CombatFighter | undefined,
     allowRespawn: boolean,
     destroyedEvents: PropDestroyEvent[],
+    triggerElement?: ElementId,
   ): void {
     m.prop.hp = Math.max(0, m.prop.hp - dmg);
     m.shakeTimer = 0.22;
@@ -260,9 +281,16 @@ export class ArenaPropSystem {
       if (attacker && attacker.hp > 0) {
         attacker.energy = Math.min(attacker.maxEnergy, attacker.energy + 12);
       }
+      let spawnedZoneKind: PropDestroyEvent['spawnedZoneKind'];
+      const el = triggerElement ?? m.prop.elementAffinity;
+      if (el === 'fire' && m.prop.kind === 'boulder') spawnedZoneKind = 'heated_stone';
+      else if (el === 'water') spawnedZoneKind = 'wet';
+      else if (el === 'air') spawnedZoneKind = 'dust';
       destroyedEvents.push({
         prop: { ...m.prop },
         destroyerId: attacker?.id,
+        triggerElement: el,
+        spawnedZoneKind,
       });
     }
   }

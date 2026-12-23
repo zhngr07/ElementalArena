@@ -95,6 +95,20 @@ export function createCombatFighter(
     perfectBlocks: 0,
     perfectDodges: 0,
     countersLanded: 0,
+    trapCooldown: 0,
+    decoyCooldown: 0,
+    burnDps: 0,
+    burnTimer: 0,
+    awakeningMeter: 0,
+    awakenedActive: false,
+    awakenedTimer: 0,
+    awakenedDuration: 0,
+    ultimateMeter: 0,
+    ultimateId: null,
+    ultimatePhase: 'none',
+    ultimateTimer: 0,
+    ultimateHitApplied: false,
+    ultimateTickAccum: 0,
   };
 }
 
@@ -163,6 +177,23 @@ export class CombatManager {
     fighter.perfectBlocks = 0;
     fighter.perfectDodges = 0;
     fighter.countersLanded = 0;
+    fighter.trapCooldown = 0;
+    fighter.decoyCooldown = 0;
+    fighter.burnDps = 0;
+    fighter.burnTimer = 0;
+    fighter.awakeningMeter = 0;
+    fighter.awakenedActive = false;
+    fighter.awakenedTimer = 0;
+    fighter.awakenedDuration = 0;
+    fighter.ultimateMeter = 0;
+    fighter.ultimateId = null;
+    fighter.ultimatePhase = 'none';
+    fighter.ultimateTimer = 0;
+    fighter.ultimateHitApplied = false;
+    fighter.ultimateTickAccum = 0;
+    fighter.lastChargeTargetId = undefined;
+    fighter.lastChargeTimestamp = 0;
+    fighter.lastChargeStreak = 0;
 
     HealthSystem.reset(fighter);
     EnergySystem.reset(fighter);
@@ -211,6 +242,13 @@ export class CombatManager {
         if (f.prisonTimer === 0 && f.slowTimer === 0) f.moveSpeedScale = 1;
       }
       if (f.mistTimer > 0) f.mistTimer = Math.max(0, f.mistTimer - dt);
+      if ((f.trapCooldown ?? 0) > 0) f.trapCooldown = Math.max(0, (f.trapCooldown ?? 0) - dt);
+      if ((f.decoyCooldown ?? 0) > 0) f.decoyCooldown = Math.max(0, (f.decoyCooldown ?? 0) - dt);
+      if ((f.burnTimer ?? 0) > 0 && (f.burnDps ?? 0) > 0) {
+        HealthSystem.applyDamage(f, (f.burnDps ?? 0) * dt);
+        f.burnTimer = Math.max(0, (f.burnTimer ?? 0) - dt);
+        if (f.burnTimer === 0) f.burnDps = 0;
+      }
 
       if (f.shieldTimer > 0) {
         f.shieldTimer = Math.max(0, f.shieldTimer - dt);

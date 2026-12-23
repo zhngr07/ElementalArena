@@ -1,5 +1,6 @@
 import type { ElementId } from '../core/types.ts';
 import type { CombatFighter } from '../combat/CombatTypes.ts';
+import { EVOLUTION_CONFIG, getElementPairKey } from '../combat/EvolutionConfig.ts';
 import { HealthSystem } from '../combat/HealthSystem.ts';
 import type {
   ActiveElementalInstance,
@@ -8,80 +9,8 @@ import type {
   EnvironmentZone,
 } from './ElementalTypes.ts';
 
-interface InteractionSpec {
-  type: ElementalInteractionType;
-  label: string;
-  markKind: EnvironmentZone['markKind'];
-  duration: number;
-  radius: number;
-  bonusDamage: number;
-  slowFactor?: number;
-  slowDuration?: number;
-  damagePerSecond?: number;
-}
-
-const INTERACTION_MATRIX: Record<string, InteractionSpec> = {
-  'fire+water': {
-    type: 'steam_cloud',
-    label: 'STEAM CLOUD',
-    markKind: 'wet',
-    duration: 4.0,
-    radius: 4.4,
-    bonusDamage: 28,
-  },
-  'air+fire': {
-    type: 'firestorm_spread',
-    label: 'FIRESTORM SPREAD',
-    markKind: 'scorch',
-    duration: 3.4,
-    radius: 5.2,
-    bonusDamage: 52,
-    damagePerSecond: 16,
-  },
-  'earth+water': {
-    type: 'mud_surge',
-    label: 'MUD SURGE',
-    markKind: 'mud',
-    duration: 4.6,
-    radius: 4.2,
-    bonusDamage: 18,
-    slowFactor: 0.5,
-    slowDuration: 2.2,
-  },
-  'air+water': {
-    type: 'water_vortex',
-    label: 'WATER VORTEX',
-    markKind: 'wet',
-    duration: 3.6,
-    radius: 4.4,
-    bonusDamage: 38,
-    slowFactor: 0.72,
-    slowDuration: 1.5,
-  },
-  'earth+fire': {
-    type: 'magma_stone',
-    label: 'MAGMA STONE',
-    markKind: 'cracks',
-    duration: 4.8,
-    radius: 3.8,
-    bonusDamage: 46,
-    damagePerSecond: 20,
-  },
-  'air+earth': {
-    type: 'sand_dust_vortex',
-    label: 'SAND & DUST VORTEX',
-    markKind: 'dust',
-    duration: 3.8,
-    radius: 4.6,
-    bonusDamage: 32,
-    slowFactor: 0.78,
-    slowDuration: 1.5,
-  },
-};
-
-function pairKey(a: ElementId, b: ElementId): string {
-  return a < b ? `${a}+${b}` : `${b}+${a}`;
-}
+const INTERACTION_MATRIX = EVOLUTION_CONFIG.reactions.rules;
+const pairKey = getElementPairKey;
 
 /**
  * ElementalInteractionManager detects physical proximity/collisions between
@@ -187,14 +116,16 @@ export const ElementalInteractionManager = {
             damagePerSecond: spec.damagePerSecond,
             isInteractionZone: true,
             interactionType: spec.type,
+            chainDepth: 1,
           };
           spawnedZones.push(zone);
 
-          // Special Fire+Air boosts Fire radius briefly
+          // Special Fire+Air boosts Fire radius briefly within balanced config limits
           if (spec.type === 'firestorm_spread') {
             const fireInst = a.element === 'fire' ? a : b;
-            fireInst.radius *= 1.35;
-            fireInst.hitbox.radius *= 1.35;
+            const spread = spec.windSpreadMultiplier ?? 1.32;
+            fireInst.radius *= spread;
+            fireInst.hitbox.radius *= spread;
           }
         }
       }
@@ -260,6 +191,7 @@ export const ElementalInteractionManager = {
             damagePerSecond: spec.damagePerSecond,
             isInteractionZone: true,
             interactionType: spec.type,
+            chainDepth: 1,
           });
         }
       }

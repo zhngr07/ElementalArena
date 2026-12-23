@@ -143,9 +143,10 @@ export const ElementalCollisionSystem = {
             f.knockbackVz += Math.cos(f.yaw) * 3.2 * dt;
           }
           if (zone.damagePerSecond && zone.damagePerSecond > 0 && (!zone.ownerTeam || f.team !== zone.ownerTeam || zone.isInteractionZone)) {
-            HealthSystem.applyDamage(f, zone.damagePerSecond * dt);
+            const awkResist = f.awakenedActive && f.element === 'earth' ? 0.78 : f.awakenedActive && f.element === 'water' ? 0.82 : 1.0;
+            HealthSystem.applyDamage(f, zone.damagePerSecond * awkResist * dt);
           }
-          if (zone.interactionType === 'steam_cloud' || zone.interactionType === 'sand_dust_vortex') {
+          if (zone.interactionType === 'steam_cloud' || zone.interactionType === 'sand_dust_vortex' || zone.interactionType === 'water_vortex') {
             f.mistTimer = Math.max(f.mistTimer, 0.25);
           }
         }

@@ -79,6 +79,10 @@ export interface NetInputPayload {
   lightAttackPressed: boolean;
   heavyAttackPressed: boolean;
   abilitySlot: AbilitySlot | null;
+  trapPressed?: boolean;
+  decoyPressed?: boolean;
+  awakeningPressed?: boolean;
+  ultimatePressed?: boolean;
   aimYaw: number;
   facingYaw: number;
 }
@@ -123,6 +127,14 @@ export interface NetworkFighterSync {
     dodge: number;
     abilities: Record<AbilitySlot, number>;
   };
+  // Combat Evolution 1.2 sync
+  awakeningMeter?: number;
+  awakenedActive?: boolean;
+  awakenedRemaining?: number;
+  ultimateMeter?: number;
+  ultimatePhase?: 'none' | 'startup' | 'active' | 'recovery';
+  trapCooldown?: number;
+  decoyCooldown?: number;
 }
 
 export interface NetworkPropSync {
@@ -163,6 +175,30 @@ export interface NetworkZoneVisualSync {
   maxLife: number;
   isInteractionZone?: boolean;
   interactionType?: string;
+}
+
+export interface NetworkTrapVisualSync {
+  id: number;
+  ownerId: string;
+  element: ElementId;
+  kind: string;
+  x: number;
+  z: number;
+  radius: number;
+  armed: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface NetworkDecoyVisualSync {
+  id: number;
+  ownerId: string;
+  element: ElementId;
+  x: number;
+  z: number;
+  yaw: number;
+  life: number;
+  maxLife: number;
 }
 
 export type NetworkCombatEvent =
@@ -232,6 +268,71 @@ export type NetworkCombatEvent =
       kind: 'action_cue';
       fighterId: string;
       cue: 'jump' | 'dodge' | 'light_attack' | 'heavy_attack';
+    }
+  | {
+      kind: 'trap_placed';
+      trapId: number;
+      ownerId: string;
+      element: ElementId;
+      x: number;
+      z: number;
+    }
+  | {
+      kind: 'trap_triggered';
+      trapId: number;
+      ownerId: string;
+      victimId: string;
+      element: ElementId;
+      x: number;
+      z: number;
+      damage: number;
+    }
+  | {
+      kind: 'decoy_spawned';
+      decoyId: number;
+      ownerId: string;
+      element: ElementId;
+      x: number;
+      z: number;
+    }
+  | {
+      kind: 'awakening_started';
+      fighterId: string;
+      element: ElementId;
+      name: string;
+    }
+  | {
+      kind: 'awakening_ended';
+      fighterId: string;
+      element: ElementId;
+    }
+  | {
+      kind: 'ultimate_started';
+      fighterId: string;
+      element: ElementId;
+      ultimateId: string;
+      name: string;
+      x: number;
+      z: number;
+    }
+  | {
+      kind: 'ultimate_active';
+      fighterId: string;
+      element: ElementId;
+      ultimateId: string;
+      x: number;
+      z: number;
+      radius: number;
+    }
+  | {
+      kind: 'ultimate_hit';
+      attackerId: string;
+      targetId: string;
+      element: ElementId;
+      damage: number;
+      x: number;
+      y: number;
+      z: number;
     };
 
 export interface NetworkMatchSnapshot {
@@ -249,6 +350,8 @@ export interface NetworkMatchSnapshot {
   props: NetworkPropSync[];
   activeInstances: NetworkAbilityVisualSync[];
   zones: NetworkZoneVisualSync[];
+  traps?: NetworkTrapVisualSync[];
+  decoys?: NetworkDecoyVisualSync[];
   events: NetworkCombatEvent[];
 }
 

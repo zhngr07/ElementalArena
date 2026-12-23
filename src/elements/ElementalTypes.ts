@@ -58,6 +58,10 @@ export interface EnvironmentZone {
   sourceAbilityId?: AbilityId;
   isInteractionZone?: boolean;
   interactionType?: ElementalInteractionType;
+  chainDepth?: number;
+  driftVx?: number;
+  driftVz?: number;
+  isWindCorridor?: boolean;
 }
 
 export interface ElementalInteractionEvent {

@@ -825,6 +825,7 @@ export default function App() {
           touch={engineRef.current.input.touch}
           element={hudState.player.element}
           abilities={hudState.player.abilities}
+          player={hudState.player}
           settings={settings.touchControls ?? DEFAULT_SETTINGS.touchControls!}
           disabled={Boolean(hudState.introActive)}
           highContrast={Boolean(settings.highContrastHud)}

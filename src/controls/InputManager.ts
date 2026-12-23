@@ -15,6 +15,10 @@ export interface InputSnapshot {
   lightAttackBuffered: boolean;
   heavyAttackBuffered: boolean;
   abilityBuffered: AbilitySlot | null;
+  trapBuffered: boolean;
+  decoyBuffered: boolean;
+  awakeningBuffered: boolean;
+  ultimateBuffered: boolean;
   mouseDeltaX: number;
   mouseDeltaY: number;
   wheelDelta: number;
@@ -202,6 +206,10 @@ export class InputManager {
         pad.heavyPressed,
       abilityBuffered:
         this.keyboard.getAbilityBuffered() ?? this.touch.getAbilityBuffered() ?? pad.abilitySlot,
+      trapBuffered: this.keyboard.isTrapBuffered() || this.touch.isTrapBuffered(),
+      decoyBuffered: this.keyboard.isDecoyBuffered() || this.touch.isDecoyBuffered(),
+      awakeningBuffered: this.keyboard.isAwakeningBuffered() || this.touch.isAwakeningBuffered(),
+      ultimateBuffered: this.keyboard.isUltimateBuffered() || this.touch.isUltimateBuffered(),
       mouseDeltaX: mDelta.dx + tDelta.dx + pad.lookDx,
       mouseDeltaY: mDelta.dy + tDelta.dy + pad.lookDy,
       wheelDelta: mDelta.wheel,
@@ -228,6 +236,11 @@ export class InputManager {
   consumeAbility(): void {
     this.keyboard.consumeAbility();
     this.touch.consumeAbility();
+  }
+
+  consumeEvolutionActions(): void {
+    this.keyboard.consumeEvolutionActions();
+    this.touch.consumeEvolutionActions();
   }
 
   dispose(): void {

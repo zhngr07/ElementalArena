@@ -107,6 +107,25 @@ export interface CombatFighter {
   perfectBlocks: number;
   perfectDodges: number;
   countersLanded: number;
+
+  // Combat Evolution 1.2 state (optional for backwards compatibility with fixtures)
+  trapCooldown?: number;
+  decoyCooldown?: number;
+  burnDps?: number;
+  burnTimer?: number;
+  awakeningMeter?: number;
+  awakenedActive?: boolean;
+  awakenedTimer?: number;
+  awakenedDuration?: number;
+  ultimateMeter?: number;
+  ultimateId?: 'inferno_ascension' | 'absolute_zero' | 'titans_wrath' | 'divine_tempest' | null;
+  ultimatePhase?: 'none' | 'startup' | 'active' | 'recovery';
+  ultimateTimer?: number;
+  ultimateHitApplied?: boolean;
+  ultimateTickAccum?: number;
+  lastChargeTargetId?: string;
+  lastChargeTimestamp?: number;
+  lastChargeStreak?: number;
 }
 
 export interface AttackHitbox {

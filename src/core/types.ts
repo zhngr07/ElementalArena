@@ -45,7 +45,11 @@ export type TouchButtonId =
   | 'dodge'
   | 'block'
   | 'heavy'
-  | 'light';
+  | 'light'
+  | 'trap'
+  | 'decoy'
+  | 'awakening'
+  | 'ultimate';
 
 export interface TouchButtonPosition {
   xPct: number; // 0..100 viewport width percent (center of button)
@@ -75,6 +79,10 @@ export type KeyActionId =
   | 'abilityE'
   | 'abilityR'
   | 'abilityF'
+  | 'trap'
+  | 'decoy'
+  | 'awakening'
+  | 'ultimate'
   | 'pause';
 
 export type KeyBindings = Record<KeyActionId, string>;
@@ -222,6 +230,19 @@ export interface FighterSnapshot {
   perfectGuardActive?: boolean;
   comboRouteName?: string | null;
   abilities: AbilityStateSnapshot[];
+  // Combat Evolution 1.2 additions
+  awakeningMeter?: number; // 0..100
+  awakenedActive?: boolean;
+  awakenedRemaining?: number;
+  awakenedDuration?: number;
+  awakeningName?: string;
+  ultimateMeter?: number; // 0..100
+  ultimateName?: string;
+  ultimatePhase?: 'none' | 'startup' | 'active' | 'recovery';
+  trapCooldown?: number;
+  decoyCooldown?: number;
+  activeTrapCount?: number;
+  activeDecoyCount?: number;
 }
 
 export interface FloatingDamageEvent {
@@ -287,6 +308,11 @@ export interface MatchHUDState {
     reconnectNotice: string | null;
     reconnectGraceRemaining: number;
   };
+  // Combat Evolution 1.2 arena telemetry
+  activeTerrainCount?: number;
+  activeTrapCount?: number;
+  activeDecoyCount?: number;
+  activeTerrainLabels?: string[];
 }
 
 export interface MatchResultStats {

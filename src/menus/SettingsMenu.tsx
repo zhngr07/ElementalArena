@@ -57,6 +57,10 @@ const KEY_ACTION_ORDER: KeyActionId[] = [
   'abilityE',
   'abilityR',
   'abilityF',
+  'trap',
+  'decoy',
+  'awakening',
+  'ultimate',
   'pause',
 ];
 
@@ -66,6 +70,10 @@ const TOUCH_BUTTON_ORDER: TouchButtonId[] = [
   'E',
   'R',
   'F',
+  'trap',
+  'decoy',
+  'awakening',
+  'ultimate',
   'jump',
   'dodge',
   'block',
@@ -162,6 +170,14 @@ export function SettingsMenu({
         return t.touch.heavy;
       case 'light':
         return t.touch.attack;
+      case 'trap':
+        return t.touch.trap;
+      case 'decoy':
+        return t.touch.decoy;
+      case 'awakening':
+        return t.touch.awakening;
+      case 'ultimate':
+        return t.touch.ultimate;
       default:
         return id;
     }

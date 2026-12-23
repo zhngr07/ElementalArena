@@ -452,6 +452,108 @@ export class AudioEngine {
     });
   }
 
+  playTrapPlace(element: ElementId): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const base = element === 'fire' ? 280 : element === 'water' ? 520 : element === 'earth' ? 160 : 640;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = element === 'earth' ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.14);
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(g).connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  playTrapTrigger(element: ElementId): void {
+    const freq = element === 'fire' ? 980 : element === 'water' ? 1280 : element === 'earth' ? 420 : 1480;
+    this.playFilteredNoise(0.28, freq, 220, 0.22);
+  }
+
+  playDecoySpawn(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.18);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    osc.connect(g).connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
+
+  playReaction(element: ElementId): void {
+    const startFreq = element === 'fire' ? 1100 : element === 'water' ? 1400 : element === 'earth' ? 620 : 1650;
+    this.playFilteredNoise(0.36, startFreq, 240, 0.2);
+  }
+
+  playAwakeningStart(element: ElementId): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const root = element === 'fire' ? 220 : element === 'water' ? 293.66 : element === 'earth' ? 164.81 : 329.63;
+    [1, 1.25, 1.5, 2].forEach((mult, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = i === 0 ? 'triangle' : 'sine';
+      const t = now + i * 0.06;
+      osc.frequency.setValueAtTime(root * mult, t);
+      osc.frequency.exponentialRampToValueAtTime(root * mult * 1.06, t + 0.55);
+      g.gain.setValueAtTime(0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.65);
+      osc.connect(g).connect(this.sfxGain!);
+      osc.start(t);
+      osc.stop(t + 0.68);
+    });
+  }
+
+  playAwakeningEnd(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(180, now + 0.35);
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    osc.connect(g).connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.4);
+  }
+
+  playUltimate(element: ElementId): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const sub = element === 'earth' ? 58 : element === 'fire' ? 76 : element === 'water' ? 92 : 112;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(sub * 1.4, now);
+    osc.frequency.exponentialRampToValueAtTime(sub * 0.55, now + 0.85);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 320;
+    g.gain.setValueAtTime(0.24, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    osc.connect(lp).connect(g).connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.94);
+
+    const nFreq = element === 'fire' ? 1400 : element === 'water' ? 2100 : element === 'earth' ? 480 : 1850;
+    this.playFilteredNoise(0.72, nFreq, 180, 0.26);
+  }
+
   private playFilteredNoise(
     duration: number,
     startFreq: number,

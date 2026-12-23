@@ -26,6 +26,7 @@ import { DodgeSystem } from '../combat/DodgeSystem';
 import { KnockbackSystem } from '../combat/KnockbackSystem';
 import { StunSystem } from '../combat/StunSystem';
 import { getAbilityForSlot, getAbilitySnapshots } from '../abilities/AbilityRegistry';
+import { EVOLUTION_CONFIG } from '../combat/EvolutionConfig';
 import { AIController } from '../ai/AIController';
 import type { FighterRig } from './FighterBuilder';
 import { FighterAnimator } from './FighterAnimator';
@@ -439,6 +440,13 @@ export class FighterController {
     this.combat.cooldowns.attack = sync.cooldowns.attack;
     this.combat.cooldowns.dodge = Math.min(this.combat.cooldowns.dodge, sync.cooldowns.dodge + 0.08);
     this.combat.cooldowns.abilities = { ...sync.cooldowns.abilities };
+    if (sync.awakeningMeter !== undefined) this.combat.awakeningMeter = sync.awakeningMeter;
+    if (sync.awakenedActive !== undefined) this.combat.awakenedActive = sync.awakenedActive;
+    if (sync.awakenedRemaining !== undefined) this.combat.awakenedTimer = sync.awakenedRemaining;
+    if (sync.ultimateMeter !== undefined) this.combat.ultimateMeter = sync.ultimateMeter;
+    if (sync.ultimatePhase !== undefined) this.combat.ultimatePhase = sync.ultimatePhase;
+    if (sync.trapCooldown !== undefined) this.combat.trapCooldown = sync.trapCooldown;
+    if (sync.decoyCooldown !== undefined) this.combat.decoyCooldown = sync.decoyCooldown;
 
     // If server stunned/hit/knocked us back, cancel local predicted dash cleanly
     if (sync.isStunned || sync.actionState === 'knockback' || sync.actionState === 'ko') {
@@ -598,6 +606,13 @@ export class FighterController {
     this.combat.cooldowns.attack = sync.cooldowns.attack;
     this.combat.cooldowns.dodge = sync.cooldowns.dodge;
     this.combat.cooldowns.abilities = { ...sync.cooldowns.abilities };
+    if (sync.awakeningMeter !== undefined) this.combat.awakeningMeter = sync.awakeningMeter;
+    if (sync.awakenedActive !== undefined) this.combat.awakenedActive = sync.awakenedActive;
+    if (sync.awakenedRemaining !== undefined) this.combat.awakenedTimer = sync.awakenedRemaining;
+    if (sync.ultimateMeter !== undefined) this.combat.ultimateMeter = sync.ultimateMeter;
+    if (sync.ultimatePhase !== undefined) this.combat.ultimatePhase = sync.ultimatePhase;
+    if (sync.trapCooldown !== undefined) this.combat.trapCooldown = sync.trapCooldown;
+    if (sync.decoyCooldown !== undefined) this.combat.decoyCooldown = sync.decoyCooldown;
   }
 
   /**
@@ -700,6 +715,16 @@ export class FighterController {
       perfectGuardActive: this.combat.perfectBlockTimer > 0,
       comboRouteName: this.combat.combo.routeLabel,
       abilities: getAbilitySnapshots(this.combat.element, this.combat.cooldowns.abilities),
+      awakeningMeter: Math.round(this.combat.awakeningMeter ?? 0),
+      awakenedActive: Boolean(this.combat.awakenedActive),
+      awakenedRemaining: Number((this.combat.awakenedTimer ?? 0).toFixed(1)),
+      awakenedDuration: EVOLUTION_CONFIG.awakening[this.combat.element].duration,
+      awakeningName: EVOLUTION_CONFIG.awakening[this.combat.element].name,
+      ultimateMeter: Math.round(this.combat.ultimateMeter ?? 0),
+      ultimateName: EVOLUTION_CONFIG.ultimates[this.combat.element].name,
+      ultimatePhase: this.combat.ultimatePhase ?? 'none',
+      trapCooldown: Number((this.combat.trapCooldown ?? 0).toFixed(1)),
+      decoyCooldown: Number((this.combat.decoyCooldown ?? 0).toFixed(1)),
     };
   }
 }

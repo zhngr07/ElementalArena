@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
+  Crown,
+  Eye,
+  Flame,
   Pause,
   RotateCcw,
   Shield,
@@ -337,8 +340,22 @@ export function GameHUD({
               player.isStunned ||
               player.isSlowed ||
               player.isImprisoned ||
+              player.awakenedActive ||
               hud.playerCounterReady) && (
               <div className="flex flex-wrap items-center gap-1.5 pl-1.5 text-[10px] font-semibold tracking-wider hud-text-shadow">
+                {player.awakenedActive && (
+                  <span
+                    className="flex items-center gap-1 px-1.5 py-0.5 border text-[#fde68a]"
+                    style={{
+                      backgroundColor: 'rgba(20, 16, 12, 0.85)',
+                      borderColor: `${playerPalette.glowHex}cc`,
+                    }}
+                  >
+                    <Flame size={10} />
+                    {(player.awakeningName ?? 'AWAKENED').toUpperCase()}
+                    {player.awakenedRemaining ? ` ${player.awakenedRemaining.toFixed(1)}s` : ''}
+                  </span>
+                )}
                 {hud.playerCounterReady && (
                   <span className="px-1.5 py-0.5 bg-[#1a2230]/80 border border-[#f5c878]/75 text-[#fde68a]">
                     {t.hud.counterReady}
@@ -1024,7 +1041,7 @@ export function GameHUD({
             </div>
           )}
 
-          {!hud.pointerLocked && (
+          {!hud.pointerLocked && !hud.introActive && (
             <div className="pointer-events-auto">
               <button
                 type="button"
@@ -1040,79 +1057,275 @@ export function GameHUD({
             </div>
           )}
 
-          <div className="flex items-center justify-center gap-5 sm:gap-7 py-1.5">
-            {player.abilities.map((ab) => {
-              const loc = t.elementRoles[ab.id];
-              const onCooldown = ab.cooldownRemaining > 0.05;
-              const lowEnergy = player.energy < ab.energyCost;
-              const ready = !onCooldown && !lowEnergy;
-              const cdPct =
-                ab.cooldownTotal > 0
-                  ? Math.min(100, (ab.cooldownRemaining / ab.cooldownTotal) * 100)
-                  : 0;
+          <div className="flex items-center justify-center gap-3 sm:gap-5 py-1.5">
+            {/* Left Flank: Trap (T) & Decoy (G) Tactical Mini-Slots */}
+            <div className="flex items-center gap-2.5 sm:gap-3.5 pr-2 border-r border-white/25">
+              {(() => {
+                const trapCd = player.trapCooldown ?? 0;
+                const trapOnCd = trapCd > 0.05;
+                const decoyCd = player.decoyCooldown ?? 0;
+                const decoyOnCd = decoyCd > 0.05;
+                const items = [
+                  {
+                    key: 'T',
+                    testId: 'hud-slot-trap',
+                    title: t.settings.controls.actions.trap,
+                    cd: trapCd,
+                    onCd: trapOnCd,
+                    cdPct: Math.min(100, (trapCd / 9.0) * 100),
+                    icon: <Sparkles size={16} />,
+                  },
+                  {
+                    key: 'G',
+                    testId: 'hud-slot-decoy',
+                    title: t.settings.controls.actions.decoy,
+                    cd: decoyCd,
+                    onCd: decoyOnCd,
+                    cdPct: Math.min(100, (decoyCd / 12.0) * 100),
+                    icon: <Eye size={16} />,
+                  },
+                ];
+                return items.map((item) => (
+                  <div
+                    key={item.key}
+                    data-testid={item.testId}
+                    title={item.title}
+                    className="flex flex-col items-center gap-1.5"
+                    style={{ opacity: item.onCd ? 0.85 : 1 }}
+                  >
+                    <div className="relative w-10 h-10 flex items-center justify-center">
+                      <div
+                        className="absolute inset-1 rotate-45 overflow-hidden border"
+                        style={{
+                          backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(10,16,26,0.82)',
+                          borderColor: item.onCd ? 'rgba(255,255,255,0.3)' : 'rgba(241,245,249,0.62)',
+                        }}
+                      >
+                        {item.onCd && (
+                          <div
+                            className="absolute inset-x-0 bottom-0 bg-[#05080f]/82"
+                            style={{ height: `${item.cdPct}%` }}
+                          />
+                        )}
+                      </div>
+                      <div
+                        className="relative z-10 text-[#f1f5f9]"
+                        style={{ opacity: item.onCd ? 0.25 : 0.95 }}
+                      >
+                        {item.icon}
+                      </div>
+                      {item.onCd && (
+                        <span className="absolute inset-0 z-20 flex items-center justify-center font-mono-num text-[11px] font-bold text-white hud-text-shadow">
+                          {Math.ceil(item.cd)}
+                        </span>
+                      )}
+                    </div>
+                    <span className="px-1.5 py-0.5 bg-[#0a101a]/80 border border-white/20 font-mono-num text-[10px] font-semibold text-[#f1f5f9] leading-none">
+                      {item.key}
+                    </span>
+                  </div>
+                ));
+              })()}
+            </div>
 
-              return (
-                <div
-                  key={ab.id}
-                  title={`${loc?.name ?? ab.name} (${ab.energyCost} ${t.common.energyShort})`}
-                  className="flex flex-col items-center gap-2.5"
-                  style={{ opacity: lowEnergy && !onCooldown ? 0.52 : 1 }}
-                >
-                  <div className="relative w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center">
-                    {/* Diamond Frame */}
-                    <div
-                      className="absolute inset-1.5 rotate-45 overflow-hidden border transition-colors"
-                      style={{
-                        backgroundColor: highContrast
-                          ? 'rgba(0,0,0,0.92)'
-                          : ready
-                            ? 'rgba(16,24,36,0.72)'
-                            : 'rgba(13,20,30,0.78)',
-                        borderColor: ready
-                          ? highContrast
-                            ? '#ffffff'
-                            : `${playerPalette.secondaryHex}cc`
-                          : 'rgba(255,255,255,0.24)',
-                        boxShadow: ready
-                          ? `0 3px 14px rgba(0,0,0,0.4), inset 0 0 14px ${playerPalette.primaryHex}55`
-                          : '0 2px 10px rgba(0,0,0,0.32)',
-                      }}
-                    >
+            {/* Center: Existing 4 Elemental Abilities (Q / E / R / F) */}
+            <div className="flex items-center justify-center gap-4 sm:gap-6">
+              {player.abilities.map((ab) => {
+                const loc = t.elementRoles[ab.id];
+                const onCooldown = ab.cooldownRemaining > 0.05;
+                const lowEnergy = player.energy < ab.energyCost;
+                const ready = !onCooldown && !lowEnergy;
+                const cdPct =
+                  ab.cooldownTotal > 0
+                    ? Math.min(100, (ab.cooldownRemaining / ab.cooldownTotal) * 100)
+                    : 0;
+
+                return (
+                  <div
+                    key={ab.id}
+                    title={`${loc?.name ?? ab.name} (${ab.energyCost} ${t.common.energyShort})`}
+                    className="flex flex-col items-center gap-1.5"
+                    style={{ opacity: lowEnergy && !onCooldown ? 0.56 : 1 }}
+                  >
+                    <div className="relative w-11 h-11 sm:w-12 sm:h-12 flex items-center justify-center">
+                      <div
+                        className="absolute inset-1.5 rotate-45 overflow-hidden border transition-colors"
+                        style={{
+                          backgroundColor: highContrast
+                            ? 'rgba(0,0,0,0.92)'
+                            : ready
+                              ? 'rgba(10,16,26,0.82)'
+                              : 'rgba(10,16,26,0.86)',
+                          borderColor: ready
+                            ? highContrast
+                              ? '#ffffff'
+                              : `${playerPalette.secondaryHex}dd`
+                            : 'rgba(255,255,255,0.28)',
+                          boxShadow: ready
+                            ? `0 3px 14px rgba(0,0,0,0.45), inset 0 0 14px ${playerPalette.primaryHex}55`
+                            : '0 2px 10px rgba(0,0,0,0.38)',
+                        }}
+                      >
+                        {onCooldown && (
+                          <div
+                            className="absolute inset-x-0 bottom-0 bg-[#05080f]/82"
+                            style={{ height: `${cdPct}%` }}
+                          />
+                        )}
+                      </div>
+
+                      <div
+                        className="relative z-10 flex items-center justify-center"
+                        style={{ opacity: onCooldown ? 0.28 : 1 }}
+                      >
+                        <AbilityIcon abilityId={ab.id} element={player.element} size={22} />
+                      </div>
+
                       {onCooldown && (
-                        <div
-                          className="absolute inset-x-0 bottom-0 bg-[#070b12]/78"
-                          style={{ height: `${cdPct}%` }}
-                        />
+                        <span className="absolute inset-0 z-20 flex items-center justify-center font-mono-num text-xs font-bold text-[#f8fafc] hud-text-shadow">
+                          {ab.cooldownRemaining.toFixed(1)}
+                        </span>
                       )}
                     </div>
 
-                    {/* Upright Ability Icon */}
+                    <span className="px-1.5 py-0.5 bg-[#0a101a]/80 border border-white/22 font-mono-num text-[10px] font-semibold tracking-wider text-[#f8fafc] leading-none">
+                      {ab.slot}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Right Flank: Awakening (C) & Ultimate (X) Signature Slots */}
+            <div className="flex items-center gap-2.5 sm:gap-3.5 pl-2 border-l border-white/25">
+              {(() => {
+                const awkPct = Math.max(0, Math.min(100, Math.round(player.awakeningMeter ?? 0)));
+                const awkActive = Boolean(player.awakenedActive);
+                const awkReady = awkPct >= 100 && !awkActive;
+                const ultPct = Math.max(0, Math.min(100, Math.round(player.ultimateMeter ?? 0)));
+                const ultReady = ultPct >= 100;
+                const ultPhase = player.ultimatePhase ?? 'none';
+
+                return (
+                  <>
+                    {/* Awakening Slot (C) */}
                     <div
-                      className="relative z-10 flex items-center justify-center"
-                      style={{ opacity: onCooldown ? 0.35 : 1 }}
+                      data-testid="hud-slot-awakening"
+                      title={player.awakeningName ?? t.settings.controls.actions.awakening}
+                      className="flex flex-col items-center gap-1.5"
                     >
-                      <AbilityIcon abilityId={ab.id} element={player.element} size={24} />
+                      <div className="relative w-10 h-10 flex items-center justify-center">
+                        <div
+                          className="absolute inset-1 rotate-45 overflow-hidden border transition-colors"
+                          style={{
+                            backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(10,16,26,0.84)',
+                            borderColor:
+                              awkActive || awkReady
+                                ? '#f6d186'
+                                : 'rgba(246,209,134,0.45)',
+                            boxShadow:
+                              awkActive || awkReady
+                                ? `0 0 14px ${playerPalette.glowHex}77`
+                                : 'none',
+                          }}
+                        >
+                          <div
+                            className="absolute inset-x-0 bottom-0 transition-[height] duration-150"
+                            style={{
+                              height: `${
+                                awkActive
+                                  ? Math.max(
+                                      0,
+                                      Math.min(
+                                        100,
+                                        ((player.awakenedRemaining ?? 0) /
+                                          Math.max(1, player.awakenedDuration ?? 10)) *
+                                          100,
+                                      ),
+                                    )
+                                  : awkPct
+                              }%`,
+                              background: awkActive
+                                ? 'linear-gradient(0deg, #d97706 0%, #fde68a 100%)'
+                                : `linear-gradient(0deg, ${playerPalette.primaryHex}bb 0%, #f6d186bb 100%)`,
+                            }}
+                          />
+                        </div>
+                        <div className="relative z-10 text-[#fef3c7]">
+                          <Flame size={16} />
+                        </div>
+                        <span className="absolute -top-1.5 -right-2 z-20 font-mono-num text-[9px] font-bold px-1 bg-[#070b12]/92 border border-[#f6d186]/45 text-[#fde68a] leading-tight">
+                          {awkActive
+                            ? `${Math.ceil(player.awakenedRemaining ?? 0)}s`
+                            : `${awkPct}%`}
+                        </span>
+                      </div>
+                      <span className="px-1.5 py-0.5 bg-[#0a101a]/82 border border-[#f6d186]/35 font-mono-num text-[10px] font-semibold text-[#fde68a] leading-none">
+                        C
+                      </span>
                     </div>
 
-                    {/* Upright Cooldown Seconds */}
-                    {onCooldown && (
-                      <span className="absolute inset-0 z-20 flex items-center justify-center font-mono-num text-xs sm:text-sm font-bold text-[#f8fafc] hud-text-shadow">
-                        {ab.cooldownRemaining.toFixed(1)}
+                    {/* Ultimate Slot (X) */}
+                    <div
+                      data-testid="hud-slot-ultimate"
+                      title={player.ultimateName ?? t.settings.controls.actions.ultimate}
+                      className="flex flex-col items-center gap-1.5"
+                    >
+                      <div className="relative w-12 h-12 flex items-center justify-center">
+                        <div
+                          className="absolute inset-1 rotate-45 overflow-hidden border-2 transition-colors"
+                          style={{
+                            backgroundColor: highContrast ? 'rgba(0,0,0,0.92)' : 'rgba(10,16,26,0.86)',
+                            borderColor:
+                              ultReady || ultPhase !== 'none'
+                                ? playerPalette.secondaryHex
+                                : 'rgba(255,255,255,0.45)',
+                            boxShadow:
+                              ultReady || ultPhase !== 'none'
+                                ? `0 0 18px ${playerPalette.glowHex}99, inset 0 0 12px ${playerPalette.primaryHex}88`
+                                : '0 2px 10px rgba(0,0,0,0.4)',
+                          }}
+                        >
+                          <div
+                            className="absolute inset-x-0 bottom-0 transition-[height] duration-150"
+                            style={{
+                              height: `${ultPct}%`,
+                              background: `linear-gradient(0deg, ${playerPalette.primaryHex}dd 0%, ${playerPalette.secondaryHex}ee 100%)`,
+                            }}
+                          />
+                        </div>
+                        <div className="relative z-10 text-white">
+                          <Crown size={19} />
+                        </div>
+                        <span className="absolute -top-1.5 -right-2 z-20 font-mono-num text-[9px] font-bold px-1 bg-[#070b12]/92 border border-white/35 text-white leading-tight">
+                          {ultPct}%
+                        </span>
+                      </div>
+                      <span
+                        className="px-1.5 py-0.5 bg-[#0a101a]/82 border border-white/30 font-mono-num text-[10px] font-bold leading-none"
+                        style={{ color: ultReady ? playerPalette.secondaryHex : '#f8fafc' }}
+                      >
+                        X
                       </span>
-                    )}
-                  </div>
-
-                  {/* Minimal Keycap Label */}
-                  <span className="font-mono-num text-[11px] font-semibold tracking-wider text-[#f8fafc] hud-text-shadow leading-none">
-                    {ab.slot}
-                  </span>
-                </div>
-              );
-            })}
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
           </div>
 
-          <div className="text-[10px] sm:text-[11px] text-[#e2e8f0]/90 hud-text-shadow tracking-wide text-center whitespace-nowrap">
-            {t.hud.controlsLine}
+          <div className="flex items-center justify-center gap-2.5 text-[10px] sm:text-[11px] text-[#f1f5f9] tracking-wide text-center whitespace-nowrap">
+            <span className="px-2.5 py-0.5 bg-[#0a101a]/72 border border-white/15">
+              {t.hud.controlsLine}
+            </span>
+            {((hud.activeTerrainCount ?? 0) > 0 || (hud.activeTrapCount ?? 0) > 0) && (
+              <span
+                data-testid="hud-terrain-badge"
+                className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#0a101a]/82 border border-white/25 text-[10px] font-mono-num text-[#fde68a]"
+              >
+                Z:{hud.activeTerrainCount ?? 0} · T:{hud.activeTrapCount ?? 0}
+              </span>
+            )}
           </div>
         </div>
       )}

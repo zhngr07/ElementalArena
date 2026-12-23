@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { ArrowUp, Footprints, Shield, Sword, Zap } from 'lucide-react';
+import { ArrowUp, Crown, Eye, Flame, Footprints, Shield, Sparkles, Sword, Zap } from 'lucide-react';
 import { DEFAULT_TOUCH_BUTTON_POSITIONS } from '../core/Constants';
 import type {
   AbilitySlot,
   AbilityStateSnapshot,
   ElementId,
+  FighterSnapshot,
   TouchButtonId,
   TouchControlSettings,
 } from '../core/types';
@@ -17,6 +18,7 @@ interface TouchControlsOverlayProps {
   touch: TouchInput;
   element: ElementId;
   abilities: AbilityStateSnapshot[];
+  player?: FighterSnapshot;
   settings: TouchControlSettings;
   disabled?: boolean;
   highContrast?: boolean;
@@ -26,6 +28,7 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
   touch,
   element,
   abilities,
+  player,
   settings,
   disabled = false,
   highContrast = false,
@@ -207,6 +210,73 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
             {slot}
           </span>
         )}
+      </button>
+    );
+  };
+
+  const renderEvolutionBtn = (
+    id: 'trap' | 'decoy' | 'awakening' | 'ultimate',
+    positioned: boolean,
+  ) => {
+    if (hiddenSet.has(id)) return null;
+    const isTrap = id === 'trap';
+    const isDecoy = id === 'decoy';
+    const isAwk = id === 'awakening';
+    const isUlt = id === 'ultimate';
+    const cd = isTrap ? (player?.trapCooldown ?? 0) : isDecoy ? (player?.decoyCooldown ?? 0) : 0;
+    const onCd = cd > 0.05;
+    const meter = isAwk
+      ? Math.max(0, Math.min(100, Math.round(player?.awakeningMeter ?? 0)))
+      : isUlt
+        ? Math.max(0, Math.min(100, Math.round(player?.ultimateMeter ?? 0)))
+        : 100;
+    const ready = isTrap || isDecoy ? !onCd : meter >= 100 || (isAwk && Boolean(player?.awakenedActive));
+    const label = isTrap
+      ? t.touch.trap
+      : isDecoy
+        ? t.touch.decoy
+        : isAwk
+          ? t.touch.awakening
+          : t.touch.ultimate;
+    const icon = isTrap ? (
+      <Sparkles size={Math.round(15 * scale)} />
+    ) : isDecoy ? (
+      <Eye size={Math.round(15 * scale)} />
+    ) : isAwk ? (
+      <Flame size={Math.round(15 * scale)} />
+    ) : (
+      <Crown size={Math.round(16 * scale)} />
+    );
+
+    const handlePress = (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (isTrap) touch.triggerTrap();
+      else if (isDecoy) touch.triggerDecoy();
+      else if (isAwk) touch.triggerAwakening();
+      else touch.triggerUltimate();
+    };
+
+    return (
+      <button
+        key={id}
+        type="button"
+        aria-label={label}
+        data-touch-control="true"
+        data-touch-id={id}
+        disabled={disabled}
+        onPointerDown={handlePress}
+        style={{
+          ...btnStyle(isUlt ? 42 : 38, ready ? (isAwk ? '#f6d186' : `${accent}ee`) : btnBaseBorder),
+          opacity: ready ? opacity : opacity * 0.72,
+          ...(positioned ? getCustomPosStyle(id) : {}),
+        }}
+        className="pointer-events-auto relative rounded-full border flex items-center justify-center bg-[#101824]/72 text-[#f8fafc] active:scale-95 transition-transform"
+      >
+        <div className="relative z-10 flex items-center justify-center">{icon}</div>
+        <span className="absolute -bottom-1.5 z-20 font-mono-num text-[8px] font-bold text-[#f8fafc] hud-text-shadow leading-none">
+          {onCd ? `${Math.ceil(cd)}` : isAwk || isUlt ? `${meter}%` : label}
+        </span>
       </button>
     );
   };
@@ -426,19 +496,27 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
       {/* Custom Positioned Buttons OR Safe-Area Anchored Cluster */}
       {hasCustomLayout ? (
         <>
+          {(['trap', 'decoy', 'awakening', 'ultimate'] as const).map((id) =>
+            renderEvolutionBtn(id, true),
+          )}
           {(['Q', 'E', 'R', 'F'] as AbilitySlot[]).map((slot) => renderAbilityBtn(slot, true))}
           {(['jump', 'dodge', 'block', 'heavy', 'light'] as const).map((id) => renderActionBtn(id, true))}
         </>
       ) : (
         <div
           data-touch-control="true"
-          className="pointer-events-auto absolute flex flex-col items-end gap-2.5"
+          className="pointer-events-auto absolute flex flex-col items-end gap-2"
           style={{
             touchAction: 'none',
             right: 'max(1rem, env(safe-area-inset-right))',
             bottom: 'max(1rem, env(safe-area-inset-bottom))',
           }}
         >
+          <div className="flex items-center gap-2 mb-0.5">
+            {(['trap', 'decoy', 'awakening', 'ultimate'] as const).map((id) =>
+              renderEvolutionBtn(id, false),
+            )}
+          </div>
           <div className="flex items-center gap-2.5 mb-0.5">
             {(['Q', 'E', 'R', 'F'] as AbilitySlot[]).map((slot) => renderAbilityBtn(slot, false))}
           </div>

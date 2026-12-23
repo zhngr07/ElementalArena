@@ -13,6 +13,10 @@ export class TouchInput {
   private heavyAttackBufferTimer = 0;
   private abilityBufferSlot: AbilitySlot | null = null;
   private abilityBufferTimer = 0;
+  private trapBufferTimer = 0;
+  private decoyBufferTimer = 0;
+  private awakeningBufferTimer = 0;
+  private ultimateBufferTimer = 0;
 
   setMoveVector(x: number, z: number): void {
     const len = Math.hypot(x, z);
@@ -56,12 +60,32 @@ export class TouchInput {
     this.abilityBufferTimer = 0.16;
   }
 
+  triggerTrap(): void {
+    this.trapBufferTimer = 0.18;
+  }
+
+  triggerDecoy(): void {
+    this.decoyBufferTimer = 0.18;
+  }
+
+  triggerAwakening(): void {
+    this.awakeningBufferTimer = 0.2;
+  }
+
+  triggerUltimate(): void {
+    this.ultimateBufferTimer = 0.2;
+  }
+
   tick(dt: number): void {
     this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
     this.dodgeBufferTimer = Math.max(0, this.dodgeBufferTimer - dt);
     this.lightAttackBufferTimer = Math.max(0, this.lightAttackBufferTimer - dt);
     this.heavyAttackBufferTimer = Math.max(0, this.heavyAttackBufferTimer - dt);
     this.abilityBufferTimer = Math.max(0, this.abilityBufferTimer - dt);
+    this.trapBufferTimer = Math.max(0, this.trapBufferTimer - dt);
+    this.decoyBufferTimer = Math.max(0, this.decoyBufferTimer - dt);
+    this.awakeningBufferTimer = Math.max(0, this.awakeningBufferTimer - dt);
+    this.ultimateBufferTimer = Math.max(0, this.ultimateBufferTimer - dt);
     if (this.abilityBufferTimer === 0) {
       this.abilityBufferSlot = null;
     }
@@ -137,5 +161,32 @@ export class TouchInput {
     this.heavyAttackBufferTimer = 0;
     this.abilityBufferSlot = null;
     this.abilityBufferTimer = 0;
+    this.trapBufferTimer = 0;
+    this.decoyBufferTimer = 0;
+    this.awakeningBufferTimer = 0;
+    this.ultimateBufferTimer = 0;
+  }
+
+  isTrapBuffered(): boolean {
+    return this.trapBufferTimer > 0;
+  }
+
+  isDecoyBuffered(): boolean {
+    return this.decoyBufferTimer > 0;
+  }
+
+  isAwakeningBuffered(): boolean {
+    return this.awakeningBufferTimer > 0;
+  }
+
+  isUltimateBuffered(): boolean {
+    return this.ultimateBufferTimer > 0;
+  }
+
+  consumeEvolutionActions(): void {
+    this.trapBufferTimer = 0;
+    this.decoyBufferTimer = 0;
+    this.awakeningBufferTimer = 0;
+    this.ultimateBufferTimer = 0;
   }
 }

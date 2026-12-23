@@ -16,6 +16,11 @@ import type { CombatFighter } from '../src/combat/CombatTypes.ts';
 import { DodgeSystem } from '../src/combat/DodgeSystem.ts';
 import { StunSystem } from '../src/combat/StunSystem.ts';
 import { ElementalAbilityManager } from '../src/elements/ElementalAbilityManager.ts';
+import { ElementalTrapSystem } from '../src/elements/ElementalTrapSystem.ts';
+import { ElementalDecoySystem } from '../src/elements/ElementalDecoySystem.ts';
+import { ElementalAwakeningSystem } from '../src/elements/ElementalAwakeningSystem.ts';
+import { UltimateAbilitySystem } from '../src/elements/UltimateAbilitySystem.ts';
+import { EVOLUTION_CONFIG } from '../src/combat/EvolutionConfig.ts';
 import { resolveArenaCollisions } from '../src/physics/ArenaBounds.ts';
 import { MULTIPLAYER_ARENAS, SHARED_INITIAL_PROPS } from '../shared/ArenaConfigs.ts';
 import type {
@@ -49,6 +54,10 @@ interface ServerFighterRuntime {
   bufferedLight: boolean;
   bufferedHeavy: boolean;
   bufferedAbilitySlot: ReturnType<typeof validateAbilitySlot>;
+  bufferedTrap: boolean;
+  bufferedDecoy: boolean;
+  bufferedAwakening: boolean;
+  bufferedUltimate: boolean;
   bufferedAimYaw: number;
   lastProcessedSeq: number;
   blocksSucceeded: number;
@@ -91,6 +100,8 @@ export class MultiplayerMatch {
   private callbacks: MatchBroadcastCallbacks;
   private combatManager = new CombatManager();
   private elementalManager = new ElementalAbilityManager();
+  private trapSystem = new ElementalTrapSystem();
+  private decoySystem = new ElementalDecoySystem();
   private fighters: [ServerFighterRuntime, ServerFighterRuntime];
   private props: ArenaDestructibleProp[] = [];
   private hitAttackIdsByProp = new Map<string, Set<number>>();
@@ -187,6 +198,10 @@ export class MultiplayerMatch {
       bufferedLight: false,
       bufferedHeavy: false,
       bufferedAbilitySlot: null,
+      bufferedTrap: false,
+      bufferedDecoy: false,
+      bufferedAwakening: false,
+      bufferedUltimate: false,
       bufferedAimYaw: yaw,
       lastProcessedSeq: 0,
       blocksSucceeded: 0,
@@ -211,6 +226,8 @@ export class MultiplayerMatch {
     const arenaCfg = MULTIPLAYER_ARENAS[this.config.arenaId];
     const spawns = arenaCfg.spawnPoints;
     this.elementalManager.clear();
+    this.trapSystem.clear();
+    this.decoySystem.clear();
     this.combatManager.clearHitboxes();
 
     for (let i = 0; i < 2; i++) {
@@ -230,6 +247,10 @@ export class MultiplayerMatch {
       f.bufferedLight = false;
       f.bufferedHeavy = false;
       f.bufferedAbilitySlot = null;
+      f.bufferedTrap = false;
+      f.bufferedDecoy = false;
+      f.bufferedAwakening = false;
+      f.bufferedUltimate = false;
       f.blocksSucceeded = 0;
       f.dodgesSucceeded = 0;
     }
@@ -318,6 +339,10 @@ export class MultiplayerMatch {
       lightAttackPressed: Boolean(raw.lightAttackPressed),
       heavyAttackPressed: Boolean(raw.heavyAttackPressed),
       abilitySlot: validateAbilitySlot(raw.abilitySlot),
+      trapPressed: Boolean(raw.trapPressed),
+      decoyPressed: Boolean(raw.decoyPressed),
+      awakeningPressed: Boolean(raw.awakeningPressed),
+      ultimatePressed: Boolean(raw.ultimatePressed),
       aimYaw,
       facingYaw,
     };
@@ -334,6 +359,16 @@ export class MultiplayerMatch {
       f.bufferedAbilitySlot = f.latestInput.abilitySlot;
       f.bufferedAimYaw = aimYaw;
     }
+    if (f.latestInput.trapPressed) {
+      f.bufferedTrap = true;
+      f.bufferedAimYaw = aimYaw;
+    }
+    if (f.latestInput.decoyPressed) {
+      f.bufferedDecoy = true;
+      f.bufferedAimYaw = aimYaw;
+    }
+    if (f.latestInput.awakeningPressed) f.bufferedAwakening = true;
+    if (f.latestInput.ultimatePressed) f.bufferedUltimate = true;
   }
 
   handleDisconnect(playerId: string): void {
@@ -584,6 +619,70 @@ export class MultiplayerMatch {
     }
     this.recordAndQueueDamageEvents(elemOut.damageEvents);
 
+    // 5b. Step Awakening timers, Traps, Decoys, and Signature Ultimates
+    const bothCombat = [this.fighters[0].combat, this.fighters[1].combat];
+    for (const c of bothCombat) {
+      const awkOut = ElementalAwakeningSystem.step(c, dt);
+      if (awkOut.ended) {
+        this.pendingEvents.push({
+          kind: 'awakening_ended',
+          fighterId: c.id,
+          element: c.element,
+        });
+      }
+    }
+
+    const trapEvents = this.trapSystem.step(dt, bothCombat, this.elementalManager.getActiveInstances());
+    for (const trig of trapEvents.triggered) {
+      const owner = bothCombat.find((c) => c.id === trig.trap.ownerId);
+      if (owner) {
+        UltimateAbilitySystem.chargeMeter(owner, EVOLUTION_CONFIG.meterCharge.perTrapTriggerUltimate, trig.victimId, this.matchElapsed);
+        ElementalAwakeningSystem.chargeMeter(owner, EVOLUTION_CONFIG.meterCharge.perReactionAwakening * 0.7, trig.victimId, this.matchElapsed);
+      }
+      this.pendingEvents.push({
+        kind: 'trap_triggered',
+        trapId: trig.trap.id,
+        ownerId: trig.trap.ownerId,
+        victimId: trig.victimId,
+        element: trig.trap.element,
+        x: trig.trap.x,
+        z: trig.trap.z,
+        damage: Math.round(trig.damage),
+      });
+    }
+    this.decoySystem.step(dt);
+
+    const ultOut = UltimateAbilitySystem.stepAll(bothCombat, dt);
+    for (const act of ultOut.enteredActive) {
+      this.pendingEvents.push({
+        kind: 'ultimate_active',
+        fighterId: act.fighterId,
+        element: act.element,
+        ultimateId: act.ultimateId,
+        x: act.x,
+        z: act.z,
+        radius: act.radius,
+      });
+    }
+    for (const hit of ultOut.hits) {
+      this.pendingEvents.push({
+        kind: 'ultimate_hit',
+        attackerId: hit.attackerId,
+        targetId: hit.targetId,
+        element: hit.element,
+        damage: hit.damage,
+        x: hit.x,
+        y: hit.y,
+        z: hit.z,
+      });
+    }
+    if (elemOut.interactions.length > 0) {
+      for (const c of bothCombat) {
+        ElementalAwakeningSystem.chargeMeter(c, EVOLUTION_CONFIG.meterCharge.perReactionAwakening * 0.5);
+        UltimateAbilitySystem.chargeMeter(c, EVOLUTION_CONFIG.meterCharge.perReactionUltimate * 0.5);
+      }
+    }
+
     // 6. Authoritative win/timeout checks
     const f0Dead = this.fighters[0].combat.hp <= 0;
     const f1Dead = this.fighters[1].combat.hp <= 0;
@@ -711,6 +810,63 @@ export class MultiplayerMatch {
       f.bufferedAbilitySlot = null;
     }
 
+    // Combat Evolution 1.2 actions (server validated)
+    if (f.bufferedTrap) {
+      f.bufferedTrap = false;
+      const placed = this.trapSystem.placeTrap(c, f.bufferedAimYaw);
+      if (placed.ok && placed.trap) {
+        this.pendingEvents.push({
+          kind: 'trap_placed',
+          trapId: placed.trap.id,
+          ownerId: f.playerId,
+          element: placed.trap.element,
+          x: placed.trap.x,
+          z: placed.trap.z,
+        });
+      }
+    }
+    if (f.bufferedDecoy) {
+      f.bufferedDecoy = false;
+      const spawned = this.decoySystem.spawnDecoy(c, f.bufferedAimYaw);
+      if (spawned.ok && spawned.decoy) {
+        this.pendingEvents.push({
+          kind: 'decoy_spawned',
+          decoyId: spawned.decoy.id,
+          ownerId: f.playerId,
+          element: spawned.decoy.element,
+          x: spawned.decoy.x,
+          z: spawned.decoy.z,
+        });
+      }
+    }
+    if (f.bufferedAwakening) {
+      f.bufferedAwakening = false;
+      const awk = ElementalAwakeningSystem.activate(c);
+      if (awk.started && awk.name) {
+        this.pendingEvents.push({
+          kind: 'awakening_started',
+          fighterId: f.playerId,
+          element: c.element,
+          name: awk.name,
+        });
+      }
+    }
+    if (f.bufferedUltimate) {
+      f.bufferedUltimate = false;
+      const ult = UltimateAbilitySystem.activate(c);
+      if (ult.started && ult.ultimateId && ult.name) {
+        this.pendingEvents.push({
+          kind: 'ultimate_started',
+          fighterId: f.playerId,
+          element: c.element,
+          ultimateId: ult.ultimateId,
+          name: ult.name,
+          x: c.x,
+          z: c.z,
+        });
+      }
+    }
+
     // Melee attacks
     if (!castAttempted && !isCasting && f.bufferedHeavy) {
       c.yaw = this.resolveAttackFacing(f, opp, wishX, wishZ, wishLen, inp.facingYaw);
@@ -777,7 +933,7 @@ export class MultiplayerMatch {
       }
     }
 
-    targetSpeed *= c.moveSpeedScale;
+    targetSpeed *= c.moveSpeedScale * ElementalAwakeningSystem.getMoveSpeedMultiplier(c);
     f.smoothedSpeed = dampValue(f.smoothedSpeed, targetSpeed, 14, dt);
     f.vx = wishX * f.smoothedSpeed + c.knockbackVx;
     f.vz = wishZ * f.smoothedSpeed + c.knockbackVz;
@@ -975,6 +1131,20 @@ export class MultiplayerMatch {
       if (targetRuntime) {
         if (ev.blocked && !ev.guardBroken) targetRuntime.blocksSucceeded += 1;
         if (ev.dodged) targetRuntime.dodgesSucceeded += 1;
+        if (ev.perfectBlock || ev.perfectDodge) {
+          ElementalAwakeningSystem.chargeMeter(targetRuntime.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseAwakening, ev.attackerId, this.matchElapsed);
+          UltimateAbilitySystem.chargeMeter(targetRuntime.combat, EVOLUTION_CONFIG.meterCharge.perPerfectDefenseUltimate, ev.attackerId, this.matchElapsed);
+        } else if (ev.appliedDamage > 0) {
+          const takenCharge = ev.appliedDamage * EVOLUTION_CONFIG.meterCharge.perDamageTakenRatio;
+          ElementalAwakeningSystem.chargeMeter(targetRuntime.combat, takenCharge);
+          UltimateAbilitySystem.chargeMeter(targetRuntime.combat, takenCharge);
+        }
+      }
+      const attackerRuntime = this.fighters.find((f) => f.playerId === ev.attackerId);
+      if (attackerRuntime && !ev.dodged && ev.appliedDamage > 0) {
+        const hitUlt = EVOLUTION_CONFIG.meterCharge.perHitDealtUltimate + (ev.isHeavy ? EVOLUTION_CONFIG.meterCharge.perHeavyHitBonusUltimate : 0);
+        ElementalAwakeningSystem.chargeMeter(attackerRuntime.combat, EVOLUTION_CONFIG.meterCharge.perHitDealtAwakening, ev.targetId, this.matchElapsed);
+        UltimateAbilitySystem.chargeMeter(attackerRuntime.combat, hitUlt, ev.targetId, this.matchElapsed);
       }
 
       this.pendingEvents.push({
@@ -1050,6 +1220,13 @@ export class MultiplayerMatch {
           F: Number(c.cooldowns.abilities.F.toFixed(2)),
         },
       },
+      awakeningMeter: Number((c.awakeningMeter ?? 0).toFixed(1)),
+      awakenedActive: Boolean(c.awakenedActive),
+      awakenedRemaining: Number((c.awakenedTimer ?? 0).toFixed(2)),
+      ultimateMeter: Number((c.ultimateMeter ?? 0).toFixed(1)),
+      ultimatePhase: c.ultimatePhase ?? 'none',
+      trapCooldown: Number((c.trapCooldown ?? 0).toFixed(2)),
+      decoyCooldown: Number((c.decoyCooldown ?? 0).toFixed(2)),
     };
   }
 
@@ -1108,6 +1285,28 @@ export class MultiplayerMatch {
         maxLife: z.maxLife,
         isInteractionZone: z.isInteractionZone,
         interactionType: z.interactionType,
+      })),
+      traps: this.trapSystem.getActiveTraps().map((t) => ({
+        id: t.id,
+        ownerId: t.ownerId,
+        element: t.element,
+        kind: t.kind,
+        x: Number(t.x.toFixed(3)),
+        z: Number(t.z.toFixed(3)),
+        radius: t.radius,
+        armed: t.armed,
+        life: Number(t.life.toFixed(2)),
+        maxLife: t.maxLife,
+      })),
+      decoys: this.decoySystem.getActiveDecoys().map((d) => ({
+        id: d.id,
+        ownerId: d.ownerId,
+        element: d.element,
+        x: Number(d.x.toFixed(3)),
+        z: Number(d.z.toFixed(3)),
+        yaw: Number(d.yaw.toFixed(3)),
+        life: Number(d.life.toFixed(2)),
+        maxLife: d.maxLife,
       })),
       events: this.pendingEvents,
     };
