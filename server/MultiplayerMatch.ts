@@ -24,6 +24,7 @@ import { EVOLUTION_CONFIG } from '../src/combat/EvolutionConfig.ts';
 import { resolveArenaCollisions } from '../src/physics/ArenaBounds.ts';
 import { MULTIPLAYER_ARENAS, SHARED_INITIAL_PROPS } from '../shared/ArenaConfigs.ts';
 import type {
+  LiveMatchSummary,
   NetInputPayload,
   NetworkCombatEvent,
   NetworkFighterSync,
@@ -119,6 +120,8 @@ export class MultiplayerMatch {
   private stepAccumulator = 0;
   private resultPayload: OnlineMatchResultPayload | null = null;
   private rematchVotes = new Set<string>();
+  private spectators = new Set<string>();
+  readonly tournamentLink?: { tournamentId: string; slotId: string };
   private disposed = false;
 
   constructor(
@@ -127,8 +130,10 @@ export class MultiplayerMatch {
     p0: { identity: OnlinePlayerIdentity; reconnectToken: string },
     p1: { identity: OnlinePlayerIdentity; reconnectToken: string },
     callbacks: MatchBroadcastCallbacks,
+    tournamentLink?: { tournamentId: string; slotId: string },
   ) {
     this.matchId = matchId;
+    this.tournamentLink = tournamentLink;
     this.config = {
       arenaId: config.arenaId,
       durationSeconds: Math.max(60, Math.min(300, config.durationSeconds || 180)),
@@ -305,6 +310,61 @@ export class MultiplayerMatch {
 
   isFinished(): boolean {
     return this.phase === 'finished';
+  }
+
+  addSpectator(playerId: string): boolean {
+    if (this.hasPlayer(playerId) || this.phase === 'finished') return false;
+    if (this.spectators.size >= 12 && !this.spectators.has(playerId)) return false;
+    this.spectators.add(playerId);
+    const identities: [OnlinePlayerIdentity, OnlinePlayerIdentity] = [
+      this.fighters[0].identity,
+      this.fighters[1].identity,
+    ];
+    this.callbacks.sendToPlayer(playerId, {
+      type: 'spectate_started',
+      matchId: this.matchId,
+      arenaId: this.config.arenaId,
+      config: this.config,
+      fighters: identities,
+    });
+    return true;
+  }
+
+  removeSpectator(playerId: string): void {
+    this.spectators.delete(playerId);
+  }
+
+  getSpectatorCount(): number {
+    return this.spectators.size;
+  }
+
+  getLiveSummary(): LiveMatchSummary {
+    return {
+      matchId: this.matchId,
+      arenaId: this.config.arenaId,
+      queueMode: this.config.queueMode ?? 'casual',
+      phase: this.phase,
+      timeRemaining: Math.round(this.timeRemaining),
+      spectatorCount: this.spectators.size,
+      players: [
+        {
+          displayName: this.fighters[0].identity.displayName,
+          element: this.fighters[0].combat.element,
+          hp: Math.round(this.fighters[0].combat.hp),
+          maxHp: this.fighters[0].combat.maxHp,
+          mmr: this.fighters[0].identity.mmr,
+          rankTierLabel: this.fighters[0].identity.rankTierLabel,
+        },
+        {
+          displayName: this.fighters[1].identity.displayName,
+          element: this.fighters[1].combat.element,
+          hp: Math.round(this.fighters[1].combat.hp),
+          maxHp: this.fighters[1].combat.maxHp,
+          mmr: this.fighters[1].identity.mmr,
+          rankTierLabel: this.fighters[1].identity.rankTierLabel,
+        },
+      ],
+    };
   }
 
   handleInput(playerId: string, raw: NetInputPayload): void {
@@ -1320,6 +1380,12 @@ export class MultiplayerMatch {
         });
       }
     }
+    for (const specId of this.spectators) {
+      this.callbacks.sendToPlayer(specId, {
+        type: 'match_snapshot',
+        snapshot,
+      });
+    }
   }
 
   private finishMatch(
@@ -1379,6 +1445,17 @@ export class MultiplayerMatch {
         });
       }
     }
+    for (const specId of this.spectators) {
+      this.callbacks.sendToPlayer(specId, {
+        type: 'match_result',
+        result: this.resultPayload,
+      });
+      this.callbacks.sendToPlayer(specId, {
+        type: 'spectate_stopped',
+        reason: 'Match finished.',
+      });
+    }
+    this.spectators.clear();
     this.callbacks.onMatchFinished(this.matchId);
     if (this.timerHandle) {
       clearInterval(this.timerHandle);

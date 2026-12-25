@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_SETTINGS } from './core/Constants';
 import type {
   AIDifficultyTier,
@@ -17,15 +17,27 @@ import type {
 import { GameEngine } from './engine/GameEngine';
 import { MainMenu } from './menus/MainMenu';
 import { ElementsMenu } from './menus/ElementsMenu';
-import { StoreMenu } from './menus/StoreMenu';
-import { InventoryMenu } from './menus/InventoryMenu';
-import { BattlePassMenu } from './menus/BattlePassMenu';
-import { SettingsMenu } from './menus/SettingsMenu';
 import { PauseModal } from './menus/PauseModal';
 import { GameOverModal } from './menus/GameOverModal';
-import { OnlineMenu } from './menus/OnlineMenu';
 import { OnlineMatchResultsModal } from './menus/OnlineMatchResultsModal';
+import { SpectatorHUD } from './menus/SpectatorHUD';
 import { ControlGuideModal } from './UI/ControlGuideModal';
+
+const StoreMenu = lazy(() => import('./menus/StoreMenu').then((m) => ({ default: m.StoreMenu })));
+const InventoryMenu = lazy(() => import('./menus/InventoryMenu').then((m) => ({ default: m.InventoryMenu })));
+const BattlePassMenu = lazy(() => import('./menus/BattlePassMenu').then((m) => ({ default: m.BattlePassMenu })));
+const SettingsMenu = lazy(() => import('./menus/SettingsMenu').then((m) => ({ default: m.SettingsMenu })));
+const OnlineMenu = lazy(() => import('./menus/OnlineMenu').then((m) => ({ default: m.OnlineMenu })));
+const HubView = lazy(() => import('./menus/HubView').then((m) => ({ default: m.HubView })));
+const RankedPanel = lazy(() => import('./menus/RankedPanel').then((m) => ({ default: m.RankedPanel })));
+const TournamentsPanel = lazy(() => import('./menus/TournamentsPanel').then((m) => ({ default: m.TournamentsPanel })));
+const BossModePanel = lazy(() => import('./menus/BossModePanel').then((m) => ({ default: m.BossModePanel })));
+const ClansPanel = lazy(() => import('./menus/ClansPanel').then((m) => ({ default: m.ClansPanel })));
+const SeasonPanel = lazy(() => import('./menus/SeasonPanel').then((m) => ({ default: m.SeasonPanel })));
+const LeaderboardPanel = lazy(() => import('./menus/LeaderboardPanel').then((m) => ({ default: m.LeaderboardPanel })));
+const ProfilePanel = lazy(() => import('./menus/ProfilePanel').then((m) => ({ default: m.ProfilePanel })));
+import type { BossId } from '../shared/bosses';
+import { ArrowLeft } from 'lucide-react';
 import { GameHUD } from './UI/GameHUD';
 import { TouchControlsOverlay } from './UI/TouchControlsOverlay';
 import { MobileControlEditor } from './UI/MobileControlEditor';
@@ -51,6 +63,7 @@ import {
   purchaseCosmeticItem,
   purchaseSimulatedCurrencyPackage,
   saveEconomyState,
+  toggleFavoriteItem,
   unequipCosmeticItem,
   unlockPremiumBattlePass,
 } from './store/EconomyStore';
@@ -99,6 +112,19 @@ function ExitedScreen({ onReturn }: { onReturn: () => void }) {
         >
           {t.menu.returnToMainMenu}
         </button>
+      </div>
+    </div>
+  );
+}
+
+function ScreenLoadingFallback() {
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-[#080c14]/70 pointer-events-none">
+      <div className="px-5 py-3 bg-[#0d1119]/90 border border-[#d99b43]/35 flex items-center gap-3">
+        <div className="w-3.5 h-3.5 border-2 border-[#d99b43] border-t-transparent rounded-full animate-spin" />
+        <span className="font-display text-xs tracking-[0.2em] text-[#f3f0ea] uppercase">
+          Loading...
+        </span>
       </div>
     </div>
   );
@@ -153,6 +179,7 @@ export default function App() {
     loadOnlineMatchHistory,
   );
   const onlineResultTimerRef = useRef<number | null>(null);
+  const activeBossIdRef = useRef<BossId | null>(null);
 
   useEffect(() => {
     const onResize = () => setPlatformInfo(detectPlatform());
@@ -193,7 +220,14 @@ export default function App() {
       screen === 'battle_pass' ||
       screen === 'settings' ||
       screen === 'control_guide' ||
-      screen === 'online'
+      screen === 'online' ||
+      screen === 'ranked' ||
+      screen === 'tournaments' ||
+      screen === 'boss_mode' ||
+      screen === 'clans' ||
+      screen === 'season' ||
+      screen === 'profile' ||
+      screen === 'leaderboards'
     ) {
       engineRef.current?.setMenuMode('title');
     }
@@ -214,7 +248,16 @@ export default function App() {
       setPendingMode(mode);
       setScreen('playing');
       engineRef.current?.applyCosmeticLoadout(economyRef.current.equipped);
-      engineRef.current?.startMatch(el, mode, personality, difficulty, skipIntro);
+      if (mode === 'boss') {
+        const bossId = activeBossIdRef.current ?? 'obsidian_colossus';
+        activeBossIdRef.current = bossId;
+        if (onlineClientRef.current?.getState().connectionStatus === 'connected') {
+          onlineClientRef.current.startBossSession(bossId);
+        }
+        engineRef.current?.startBossMatch(el, bossId, skipIntro);
+      } else {
+        engineRef.current?.startMatch(el, mode, personality, difficulty, skipIntro);
+      }
     },
     [selectedPersonality, selectedDifficulty],
   );
@@ -245,6 +288,22 @@ export default function App() {
         setProgression(progOut.nextState);
         saveProgressionState(progOut.nextState);
 
+        // If this was a PvE Boss Mode run and online server session is active, report for server-validated rewards
+        if (result.mode === 'boss' && activeBossIdRef.current) {
+          const client = onlineClientRef.current;
+          const bossSessionId = client?.getState().activeBossSessionId;
+          if (client && bossSessionId) {
+            client.completeBossSession({
+              sessionId: bossSessionId,
+              bossId: activeBossIdRef.current,
+              victory: result.victory,
+              durationSeconds: result.durationSeconds,
+              damageDealt: result.damageDealt,
+            });
+          }
+        }
+
+        engineRef.current?.playUiSound(result.victory ? 'victory' : 'defeat');
         setMatchResult({
           ...result,
           xpEarned,
@@ -312,6 +371,17 @@ export default function App() {
         setScreen('playing');
         engineRef.current?.applyCosmeticLoadout(economyRef.current.equipped);
         engineRef.current?.startOnlineMatch(msg, client);
+      } else if (msg.type === 'spectate_started') {
+        setMatchResult(null);
+        setPendingMode('online');
+        setScreen('spectating');
+        engineRef.current?.startSpectateMatch(msg, client);
+      } else if (msg.type === 'spectate_stopped') {
+        if (screenRef.current === 'spectating') {
+          engineRef.current?.returnToTitle();
+          setPendingMode('duel');
+          setScreen('ranked');
+        }
       } else if (msg.type === 'match_result') {
         if (!client.getState().activeMatch || (screenRef.current !== 'playing' && screenRef.current !== 'paused')) {
           return;
@@ -339,6 +409,8 @@ export default function App() {
         if (onlineResultTimerRef.current !== null) {
           window.clearTimeout(onlineResultTimerRef.current);
         }
+        const localWon = msg.result.winnerId === myId;
+        engineRef.current?.playUiSound(localWon ? 'victory' : 'defeat');
         onlineResultTimerRef.current = window.setTimeout(() => {
           onlineResultTimerRef.current = null;
           setScreen('online_results');
@@ -550,8 +622,201 @@ export default function App() {
             engineRef.current?.audio.playMenuClick();
             setScreen('exited');
           }}
+          onNavigate={(target) => {
+            engineRef.current?.audio.playMenuClick();
+            onlineClientRef.current?.clearServerError();
+            if (
+              target === 'hub' ||
+              target === 'ranked' ||
+              target === 'tournaments' ||
+              target === 'clans' ||
+              target === 'season' ||
+              target === 'profile' ||
+              target === 'leaderboards'
+            ) {
+              connectOnlineClient();
+            }
+            if (target === 'profile') {
+              onlineClientRef.current?.requestMatchHistory();
+            } else if (target === 'leaderboards') {
+              onlineClientRef.current?.requestLeaderboard(onlineSchoolAffiliation || null);
+            }
+            setScreen(target);
+          }}
         />
       )}
+
+      <Suspense fallback={<ScreenLoadingFallback />}>
+      {screen === 'hub' && onlineClientRef.current && (
+        <HubView
+          selectedElement={selectedElement}
+          displayName={onlineDisplayName}
+          onlineClient={onlineClientRef.current}
+          onlineState={onlineState}
+          onNavigate={(target) => {
+            engineRef.current?.audio.playMenuClick();
+            if (target === 'profile') onlineClientRef.current?.requestMatchHistory();
+            if (target === 'leaderboards') onlineClientRef.current?.requestLeaderboard(onlineSchoolAffiliation || null);
+            setScreen(target);
+          }}
+          onQuickPlay={() => {
+            engineRef.current?.audio.playMenuClick();
+            setPendingMode('duel');
+            setScreen('control_guide');
+          }}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'ranked' && onlineClientRef.current && (
+        <RankedPanel
+          selectedElement={selectedElement}
+          selectedArenaId={normalizeArenaId(settings.selectedArenaId)}
+          onlineClient={onlineClientRef.current}
+          onlineState={onlineState}
+          onSelectArena={(arenaId) => {
+            handleSettingsChange({ ...settings, selectedArenaId: arenaId });
+            engineRef.current?.setArena(arenaId);
+          }}
+          onConnect={() => connectOnlineClient()}
+          onOpenLeaderboard={() => {
+            onlineClientRef.current?.requestLeaderboard(onlineSchoolAffiliation || null);
+            setScreen('leaderboards');
+          }}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'tournaments' && onlineClientRef.current && (
+        <TournamentsPanel
+          schoolAffiliation={onlineSchoolAffiliation}
+          onlineClient={onlineClientRef.current}
+          onlineState={onlineState}
+          onConnect={() => connectOnlineClient()}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'boss_mode' && (
+        <BossModePanel
+          profile={onlineState.profile}
+          onLaunchBoss={(bossId) => {
+            engineRef.current?.audio.playMenuClick();
+            activeBossIdRef.current = bossId;
+            if (onlineClientRef.current?.getState().connectionStatus === 'connected') {
+              onlineClientRef.current.startBossSession(bossId);
+            }
+            setMatchResult(null);
+            setPendingMode('boss');
+            setScreen('playing');
+            engineRef.current?.applyCosmeticLoadout(economyRef.current.equipped);
+            engineRef.current?.startBossMatch(selectedElement, bossId, false);
+          }}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'clans' && onlineClientRef.current && (
+        <ClansPanel
+          onlineClient={onlineClientRef.current}
+          onlineState={onlineState}
+          onConnect={() => connectOnlineClient()}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'season' && onlineClientRef.current && (
+        <SeasonPanel
+          onlineClient={onlineClientRef.current}
+          onlineState={onlineState}
+          onConnect={() => connectOnlineClient()}
+          onBack={() => {
+            engineRef.current?.audio.playMenuClick();
+            setScreen('title');
+          }}
+        />
+      )}
+
+      {screen === 'profile' && (
+        <div className="fixed inset-0 z-20 bg-[#080c14]/94 overflow-y-auto ea-scroll p-4 sm:p-6">
+          <div className="max-w-5xl mx-auto flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setScreen('title')}
+                className="px-3 py-2 bg-[#101824] hover:bg-[#1b293b] border border-white/15 text-[#f3f0ea] text-xs font-display font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft size={14} />
+                <span>Home</span>
+              </button>
+              <h1 className="font-display text-lg font-bold tracking-[0.14em] text-[#f7e1b5] uppercase">
+                Player Profile & Cosmetics
+              </h1>
+            </div>
+            <ProfilePanel
+              profile={onlineState.profile}
+              accountId={onlineState.accountId ?? onlineProfile.accountId}
+              displayName={onlineDisplayName}
+              schoolAffiliation={onlineSchoolAffiliation}
+              connected={
+                onlineState.connectionStatus === 'connected' ||
+                onlineState.connectionStatus === 'unstable'
+              }
+              matchHistory={onlineState.serverMatchHistory}
+              onUpdateCosmetics={(patch) => onlineClientRef.current?.updateCosmetics(patch)}
+            />
+          </div>
+        </div>
+      )}
+
+      {screen === 'leaderboards' && (
+        <div className="fixed inset-0 z-20 bg-[#080c14]/94 overflow-y-auto ea-scroll p-4 sm:p-6">
+          <div className="max-w-5xl mx-auto flex flex-col gap-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setScreen('title')}
+                className="px-3 py-2 bg-[#101824] hover:bg-[#1b293b] border border-white/15 text-[#f3f0ea] text-xs font-display font-bold uppercase flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft size={14} />
+                <span>Home</span>
+              </button>
+              <h1 className="font-display text-lg font-bold tracking-[0.14em] text-[#f7e1b5] uppercase">
+                Leaderboards
+              </h1>
+            </div>
+            <LeaderboardPanel
+              globalEntries={onlineState.leaderboardGlobal}
+              seasonalEntries={onlineState.leaderboardSeasonal}
+              schoolEntries={onlineState.leaderboardSchool}
+              clanEntries={onlineState.leaderboardClans}
+              schoolTag={onlineSchoolAffiliation || null}
+              localAccountId={onlineState.accountId}
+              connected={
+                onlineState.connectionStatus === 'connected' ||
+                onlineState.connectionStatus === 'unstable'
+              }
+              onRefresh={(schoolTag) => onlineClientRef.current?.requestLeaderboard(schoolTag)}
+            />
+          </div>
+        </div>
+      )}
+      </Suspense>
 
       {screen === 'elements' && (
         <ElementsMenu
@@ -570,28 +835,40 @@ export default function App() {
         />
       )}
 
+      <Suspense fallback={<ScreenLoadingFallback />}>
       {screen === 'store' && (
         <StoreMenu
           economy={economy}
           initialShowTopUp={storeInitialTopUp}
           onPurchaseItem={(itemId) => {
-            engineRef.current?.audio.playMenuClick();
             const res = purchaseCosmeticItem(economyRef.current, itemId);
-            if (res.ok) commitEconomy(res.nextState);
+            if (res.ok) {
+              engineRef.current?.playUiSound('purchase');
+              commitEconomy(res.nextState);
+            } else {
+              engineRef.current?.playUiSound('click');
+            }
             return { ok: res.ok, error: res.error };
           }}
           onEquipItem={(itemId) => {
-            engineRef.current?.audio.playMenuClick();
+            engineRef.current?.playUiSound('equip');
             commitEconomy(equipCosmeticItem(economyRef.current, itemId));
           }}
+          onToggleFavorite={(itemId) => {
+            engineRef.current?.playUiSound('click');
+            commitEconomy(toggleFavoriteItem(economyRef.current, itemId));
+          }}
+          onRotatePreview={(deltaYaw) => engineRef.current?.rotatePreviewFighter(deltaYaw)}
+          onResetPreview={() => engineRef.current?.resetPreviewRotation()}
           onPreviewItem={handlePreviewCosmetic}
           onPurchaseCurrency={(pkgId) => {
-            engineRef.current?.audio.playMenuClick();
+            engineRef.current?.playUiSound('purchase');
             commitEconomy(purchaseSimulatedCurrencyPackage(economyRef.current, pkgId));
           }}
           onBack={() => {
             engineRef.current?.audio.playMenuClick();
             engineRef.current?.previewCosmeticItem();
+            engineRef.current?.resetPreviewRotation();
             setStoreInitialTopUp(false);
             setScreen('title');
           }}
@@ -602,7 +879,7 @@ export default function App() {
         <InventoryMenu
           economy={economy}
           onEquipItem={(itemId) => {
-            engineRef.current?.audio.playMenuClick();
+            engineRef.current?.playUiSound('equip');
             commitEconomy(equipCosmeticItem(economyRef.current, itemId));
           }}
           onUnequipItem={(itemId) => {
@@ -628,21 +905,33 @@ export default function App() {
         <BattlePassMenu
           economy={economy}
           onUnlockPremium={() => {
-            engineRef.current?.audio.playMenuClick();
             const res = unlockPremiumBattlePass(economyRef.current);
-            if (res.ok) commitEconomy(res.nextState);
+            if (res.ok) {
+              engineRef.current?.playUiSound('purchase');
+              commitEconomy(res.nextState);
+            } else {
+              engineRef.current?.playUiSound('click');
+            }
             return { ok: res.ok, error: res.error };
           }}
           onClaimReward={(level, track) => {
-            engineRef.current?.audio.playMenuClick();
             const res = claimBattlePassReward(economyRef.current, level, track);
-            if (res.ok) commitEconomy(res.nextState);
+            if (res.ok) {
+              engineRef.current?.playUiSound('claim');
+              commitEconomy(res.nextState);
+            } else {
+              engineRef.current?.playUiSound('click');
+            }
             return { ok: res.ok, error: res.error };
           }}
           onClaimChallenge={(challengeId) => {
-            engineRef.current?.audio.playMenuClick();
             const res = claimDailyChallenge(economyRef.current, challengeId);
-            if (res.ok) commitEconomy(res.nextState);
+            if (res.ok) {
+              engineRef.current?.playUiSound('claim');
+              commitEconomy(res.nextState);
+            } else {
+              engineRef.current?.playUiSound('click');
+            }
             return { ok: res.ok };
           }}
           onSimulateChallenge={(challengeId) => {
@@ -749,6 +1038,7 @@ export default function App() {
           }}
         />
       )}
+      </Suspense>
 
       {screen === 'control_guide' && (
         <ControlGuideModal
@@ -777,6 +1067,7 @@ export default function App() {
         />
       )}
 
+      <Suspense fallback={<ScreenLoadingFallback />}>
       {screen === 'settings' && !mobileEditorOpen && (
         <SettingsMenu
           settings={settings}
@@ -788,6 +1079,7 @@ export default function App() {
           }}
         />
       )}
+      </Suspense>
 
       {mobileEditorOpen && (
         <MobileControlEditor
@@ -801,15 +1093,22 @@ export default function App() {
         />
       )}
 
-      {(screen === 'playing' || screen === 'paused') && hudState && (
+      {(screen === 'playing' || screen === 'paused' || screen === 'spectating') && hudState && (
         <GameHUD
           hud={hudState}
           muted={muted}
-          hideBottomDockForTouch={showTouchHud}
+          hideBottomDockForTouch={showTouchHud || screen === 'spectating'}
           hudScale={settings.hudScale ?? 1.0}
           highContrast={Boolean(settings.highContrastHud)}
           onToggleMute={handleToggleMute}
           onPause={() => {
+            if (screen === 'spectating') {
+              onlineClientRef.current?.spectateLeave();
+              engineRef.current?.returnToTitle();
+              setPendingMode('duel');
+              setScreen('ranked');
+              return;
+            }
             engineRef.current?.setPaused(true);
             setScreen('paused');
           }}
@@ -817,6 +1116,19 @@ export default function App() {
           onSkipIntro={() => engineRef.current?.skipIntro()}
           onChangeDummyMode={(dm) => engineRef.current?.setTrainingDummyMode(dm)}
           onResetTraining={() => engineRef.current?.resetTrainingArena()}
+        />
+      )}
+
+      {screen === 'spectating' && (
+        <SpectatorHUD
+          hud={hudState}
+          onCameraMode={(mode) => engineRef.current?.setSpectatorCameraMode(mode)}
+          onLeave={() => {
+            onlineClientRef.current?.spectateLeave();
+            engineRef.current?.returnToTitle();
+            setPendingMode('duel');
+            setScreen('ranked');
+          }}
         />
       )}
 

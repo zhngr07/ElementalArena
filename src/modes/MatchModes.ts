@@ -83,6 +83,16 @@ export const MATCH_MODE_CONFIGS: Record<GameMode, MatchModeConfig> = {
     totalRounds: 1,
     objectiveLabel: 'Defeat your online rival before time expires',
   },
+  boss: {
+    id: 'boss',
+    label: 'PvE Boss Trial',
+    shortTag: 'Boss Raid (Solo)',
+    description: 'Confront colossal multi-phase guardians with telegraphed attacks and exclusive rewards.',
+    durationSeconds: 240,
+    hasTimer: true,
+    totalRounds: 1,
+    objectiveLabel: 'Survive 3 boss phases and defeat the Guardian',
+  },
 };
 
 export const SELECTABLE_PLAY_MODES: GameMode[] = [

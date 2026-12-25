@@ -41,7 +41,11 @@ import { CombatFeedback } from '../combat/CombatFeedback';
 import { CombatManager } from '../combat/CombatManager';
 import { CombatEventSystem } from '../combat/CombatEventSystem';
 import { EVOLUTION_CONFIG } from '../combat/EvolutionConfig';
+import { COMBAT_CONFIG } from '../combat/CombatConfig';
+import { HealthSystem } from '../combat/HealthSystem';
 import type { DamageEvent } from '../combat/CombatTypes';
+import { BOSS_REGISTRY, type BossId } from '../../shared/bosses';
+import { BossEncounterSystem, type ActiveBossTelegraph } from '../modes/BossEncounterSystem';
 import { ABILITY_DEFINITIONS } from '../abilities/AbilityRegistry';
 import { ELEMENT_DEFINITIONS, ELEMENT_ORDER } from '../elements/ElementDefinitions';
 import { ElementalAbilityManager } from '../elements/ElementalAbilityManager';
@@ -165,6 +169,19 @@ export class GameEngine {
   private onlineLatestSnapshot: NetworkMatchSnapshot | null = null;
   private selectedArenaId: MultiplayerArenaId = 'elemental_temple';
 
+  // Update 1.3 PvE Boss Mode & Spectator Mode State
+  private bossSystem: BossEncounterSystem | null = null;
+  private activeBossId: BossId | null = null;
+  private bossTelegraphMeshes = new Map<number, { group: THREE.Group; fill: THREE.Mesh; ring: THREE.Mesh }>();
+  private isSpectating = false;
+  private spectatorCameraMode: 'overview' | 'player1' | 'player2' = 'overview';
+  private spectatorAngle = 0.55;
+  private pageHidden = false;
+  private contextLost = false;
+  private readonly onVisibilityChange: () => void;
+  private readonly onContextLost: (e: Event) => void;
+  private readonly onContextRestored: () => void;
+
   private callbacks: EngineCallbacks;
   private resizeObserver: ResizeObserver;
 
@@ -280,6 +297,29 @@ export class GameEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
+    this.onVisibilityChange = () => {
+      this.pageHidden = typeof document !== 'undefined' && document.hidden;
+      if (this.pageHidden) {
+        this.input.clearHeldInputs();
+      } else {
+        this.lastFrameMs = performance.now();
+      }
+    };
+    this.onContextLost = (e: Event) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.input.clearHeldInputs();
+    };
+    this.onContextRestored = () => {
+      this.contextLost = false;
+      this.lastFrameMs = performance.now();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored, false);
+
     this.lastFrameMs = performance.now();
     this.startLoop();
   }
@@ -303,7 +343,9 @@ export class GameEngine {
       next.musicVolume,
       next.masterVolume,
       next.environmentVolume,
+      next.uiVolume ?? 0.8,
     );
+    this.audio.setHapticsEnabled(next.hapticsEnabled ?? true);
     this.cameraRig.setShakeIntensity(next.cameraShakeIntensity);
     if (!next.adaptiveResolution) {
       this.dynamicResScale = 1.0;
@@ -376,6 +418,29 @@ export class GameEngine {
     if (this.simState === 'title' || this.simState === 'showcase') {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  rotatePreviewFighter(deltaYaw: number): void {
+    this.player.yaw += deltaYaw;
+    this.player.combat.yaw = this.player.yaw;
+    this.player.rig.root.rotation.y = this.player.yaw;
+    this.renderMenuFrameImmediate();
+  }
+
+  resetPreviewRotation(): void {
+    this.player.yaw = Math.PI;
+    this.player.combat.yaw = Math.PI;
+    this.player.rig.root.rotation.y = Math.PI;
+    this.renderMenuFrameImmediate();
+  }
+
+  playUiSound(kind: 'click' | 'purchase' | 'claim' | 'equip' | 'victory' | 'defeat'): void {
+    if (kind === 'purchase') this.audio.playPurchase();
+    else if (kind === 'claim') this.audio.playRewardClaim();
+    else if (kind === 'equip') this.audio.playEquip();
+    else if (kind === 'victory') this.audio.playVictory();
+    else if (kind === 'defeat') this.audio.playDefeat();
+    else this.audio.playMenuClick();
   }
 
   previewCosmeticItem(spec?: CosmeticAppearanceSpec, category?: string): void {
@@ -515,6 +580,10 @@ export class GameEngine {
     skipIntroImmediately = false,
   ): void {
     this.cleanupOnlineSession();
+    this.bossSystem = null;
+    this.activeBossId = null;
+    this.opponent.rig.root.scale.setScalar(1);
+    this.opponent.combat.maxHp = COMBAT_CONFIG.health.maxHp;
     const modeCfg = MATCH_MODE_CONFIGS[mode];
     this.currentRound = 1;
     this.totalStageRounds = modeCfg.totalRounds;
@@ -571,6 +640,176 @@ export class GameEngine {
     this.input.setEnabled(this.introTimer <= 0);
     this.audio.startAmbientMusic();
     this.audio.startArenaAmbience();
+    this.emitHudSnapshot();
+  }
+
+  startBossMatch(
+    playerElement: ElementId,
+    bossId: BossId,
+    skipIntroImmediately = false,
+  ): void {
+    const boss = BOSS_REGISTRY[bossId];
+    this.cleanupOnlineSession();
+    this.clearActiveEffects();
+    this.combatManager.clearHitboxes();
+    this.selectedArenaId = normalizeArenaId(boss.arenaId);
+    this.arena.loadArena(this.selectedArenaId);
+    this.arena.applyQualityPreset(this.settings.graphicsQuality);
+    this.arena.props.resetAll();
+    this.audio.setArenaAmbience(MULTIPLAYER_ARENAS[this.selectedArenaId].palette.ambienceType);
+
+    this.damagePopups = [];
+    this.feedbackBanner = null;
+    this.feedbackBannerTimer = 0;
+    this.interactionsTriggered = 0;
+    this.propsDestroyed = 0;
+    this.trainingDamageHistory = [];
+    this.trainingLastHitDamage = 0;
+    this.screenFlashTone = null;
+    this.screenFlashTimer = 0;
+    this.roundTransitionTimer = 0;
+    this.currentRound = 1;
+    this.totalStageRounds = 1;
+    this.roundsCleared = 0;
+    this.mode = 'boss';
+    this.activeBossId = bossId;
+    this.bossSystem = new BossEncounterSystem(bossId);
+    this.matchTimeRemaining = MATCH_MODE_CONFIGS.boss.durationSeconds;
+    this.matchElapsed = 0;
+    this.hitstopTimer = 0;
+    this.lastHitTimestamp = 0;
+
+    this.physics.setFighterPosition('player', 0, 0, 10.5);
+    this.physics.setFighterPosition('opponent', 0, 0, -9.5);
+
+    this.player.reset(playerElement, 0, 10.5, Math.PI);
+    this.player.combat.maxHp = COMBAT_CONFIG.health.maxHp;
+    this.player.combat.hp = this.player.combat.maxHp;
+
+    this.opponent.reset(boss.primaryElement, 0, -9.5, 0);
+    this.opponent.combat.maxHp = boss.maxHp;
+    this.opponent.combat.hp = boss.maxHp;
+    this.opponent.combat.name = boss.name;
+    this.opponent.rig.root.scale.setScalar(boss.scale);
+    this.opponent.rig.applyCosmetics(
+      boss.primaryElement,
+      {
+        armorHex: boss.armorHex,
+        clothHex: boss.clothHex,
+        glowHex: boss.glowHex,
+        trimClothHex: boss.glowHex,
+      },
+      { auraHex: boss.phases[0].auraHex },
+    );
+
+    this.refreshPlayerAppearance();
+
+    this.introTimer = skipIntroImmediately ? 0 : 1.6;
+    this.cameraRig.resetBehindPlayer(0, 10.5, 0, -9.5);
+    this.simState = 'playing';
+    this.input.clearHeldInputs();
+    this.input.setEnabled(this.introTimer <= 0);
+    this.audio.startAmbientMusic();
+    this.audio.startArenaAmbience();
+    this.pushBanner(boss.phases[0].bannerText, 'warn', boss.primaryElement, 2.2);
+    this.emitHudSnapshot();
+  }
+
+  setSpectatorCameraMode(mode: 'overview' | 'player1' | 'player2'): void {
+    this.spectatorCameraMode = mode;
+  }
+
+  startSpectateMatch(
+    startMsg: Extract<ServerMessage, { type: 'spectate_started' }>,
+    client: OnlineClient,
+  ): void {
+    this.cleanupOnlineSession();
+    this.bossSystem = null;
+    this.activeBossId = null;
+    this.opponent.rig.root.scale.setScalar(1);
+    this.opponent.combat.maxHp = COMBAT_CONFIG.health.maxHp;
+    this.clearActiveEffects();
+    this.combatManager.clearHitboxes();
+    this.arena.props.resetAll();
+    this.damagePopups = [];
+    this.feedbackBanner = null;
+    this.feedbackBannerTimer = 0;
+    this.screenFlashTone = null;
+    this.screenFlashTimer = 0;
+    this.hitstopTimer = 0;
+    this.lastHitTimestamp = 0;
+
+    this.isSpectating = true;
+    this.spectatorCameraMode = 'overview';
+    this.spectatorAngle = 0.55;
+    this.mode = 'online';
+    this.onlineClient = client;
+
+    const f0 = startMsg.fighters[0];
+    const f1 = startMsg.fighters[1];
+    this.onlineLocalPlayerId = f0.playerId;
+    this.onlineMatchPhase = 'active';
+    this.onlineCountdownSeconds = 0;
+    this.matchTimeRemaining = startMsg.config.durationSeconds;
+    this.matchElapsed = 0;
+    this.introTimer = 0;
+
+    const resolvedArenaId = normalizeArenaId(startMsg.arenaId);
+    const arenaCfg = MULTIPLAYER_ARENAS[resolvedArenaId];
+    this.selectedArenaId = resolvedArenaId;
+    this.arena.loadArena(resolvedArenaId);
+    this.arena.applyQualityPreset(this.settings.graphicsQuality);
+    this.audio.setArenaAmbience(arenaCfg.palette.ambienceType);
+
+    this.player.reset(f0.element, arenaCfg.spawnPoints[0].x, arenaCfg.spawnPoints[0].z, arenaCfg.spawnPoints[0].yaw);
+    this.opponent.reset(f1.element, arenaCfg.spawnPoints[1].x, arenaCfg.spawnPoints[1].z, arenaCfg.spawnPoints[1].yaw);
+    this.player.combat.name = f0.displayName;
+    this.opponent.combat.name = f1.displayName;
+    this.player.rig.applyCosmetics(f0.element);
+    this.opponent.rig.applyCosmetics(f1.element);
+
+    this.simState = 'playing';
+    this.input.clearHeldInputs();
+    this.input.setEnabled(false);
+    this.audio.startAmbientMusic();
+    this.audio.startArenaAmbience();
+
+    this.onlineUnsubMessages = client.subscribeMessages((msg) => {
+      if (!this.isSpectating) return;
+      if (msg.type === 'match_snapshot') {
+        this.handleSpectatorSnapshot(msg.snapshot);
+      } else if (msg.type === 'match_result') {
+        this.onlineMatchPhase = 'finished';
+        this.simState = 'gameover';
+        this.winnerIsPlayer = msg.result.winnerId === this.onlineLocalPlayerId;
+        this.pushBanner('MATCH CONCLUDED', 'info', undefined, 2.5);
+        this.emitHudSnapshot();
+      } else if (msg.type === 'spectate_stopped') {
+        this.pushBanner(msg.reason || 'SPECTATING ENDED', 'info', undefined, 2.0);
+        this.emitHudSnapshot();
+      }
+    });
+
+    this.emitHudSnapshot();
+  }
+
+  private handleSpectatorSnapshot(snapshot: NetworkMatchSnapshot): void {
+    this.onlineLatestSnapshot = snapshot;
+    this.onlineMatchPhase = snapshot.phase;
+    this.onlineCountdownSeconds = snapshot.countdownRemaining;
+    this.matchTimeRemaining = snapshot.timeRemaining;
+    this.matchElapsed = snapshot.matchElapsed;
+
+    const f0 = snapshot.fighters.find((f) => f.playerId === this.onlineLocalPlayerId) ?? snapshot.fighters[0];
+    const f1 = snapshot.fighters.find((f) => f.playerId !== f0?.playerId) ?? snapshot.fighters[1];
+    if (f0) {
+      this.player.applyAuthoritativeLocalState(f0, { x: f0.x, z: f0.z });
+    }
+    if (f1) {
+      this.opponent.applyRemoteCombatSync(f1);
+      this.onlineRemoteBuffer.push(f1, performance.now());
+    }
+    this.arena.props.applyNetworkPropStates(snapshot.props);
     this.emitHudSnapshot();
   }
 
@@ -645,6 +884,7 @@ export class GameEngine {
     this.onlineReconnectNotice = null;
     this.onlineReconnectGrace = 0;
     this.onlineClient = null;
+    this.isSpectating = false;
   }
 
   startOnlineMatch(
@@ -666,6 +906,10 @@ export class GameEngine {
     this.hitstopTimer = 0;
     this.lastHitTimestamp = 0;
 
+    this.bossSystem = null;
+    this.activeBossId = null;
+    this.opponent.rig.root.scale.setScalar(1);
+    this.opponent.combat.maxHp = COMBAT_CONFIG.health.maxHp;
     this.mode = 'online';
     this.currentRound = 1;
     this.totalStageRounds = 1;
@@ -753,6 +997,10 @@ export class GameEngine {
 
   returnToTitle(): void {
     this.cleanupOnlineSession();
+    this.bossSystem = null;
+    this.activeBossId = null;
+    this.opponent.rig.root.scale.setScalar(1);
+    this.opponent.combat.maxHp = COMBAT_CONFIG.health.maxHp;
     this.mode = 'duel';
     this.clearActiveEffects();
     this.combatManager.clearHitboxes();
@@ -790,6 +1038,16 @@ export class GameEngine {
       const now = performance.now();
       const rawDt = (now - this.lastFrameMs) / 1000;
       this.lastFrameMs = now;
+
+      if (this.pageHidden || this.contextLost) {
+        if (this.isSoftwareGl) {
+          this.frameId = window.setTimeout(tick, 200);
+        } else {
+          this.frameId = requestAnimationFrame(tick);
+        }
+        return;
+      }
+
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
       this.step(dt);
@@ -995,7 +1253,11 @@ export class GameEngine {
     const inputSnap = this.input.tickAndRead(dt);
 
     if (this.simState === 'playing' && this.mode === 'online') {
-      this.stepOnlinePlaying(dt, inputSnap);
+      if (this.isSpectating) {
+        this.stepSpectatorPlaying(dt);
+      } else {
+        this.stepOnlinePlaying(dt, inputSnap);
+      }
       return;
     }
 
@@ -1014,8 +1276,76 @@ export class GameEngine {
       );
       this.handleFighterActionSideEffects(this.player, pActions, true);
 
-      const oActions = this.opponent.updateAI(dt, this.totalElapsed, this.player, this.mode);
-      this.handleFighterActionSideEffects(this.opponent, oActions, false);
+      if (this.mode === 'boss' && this.bossSystem) {
+        const bossOut = this.bossSystem.step({
+          dt,
+          bossHp: this.opponent.combat.hp,
+          bossX: this.opponent.body.x,
+          bossZ: this.opponent.body.z,
+          playerX: this.player.body.x,
+          playerZ: this.player.body.z,
+          playerY: this.player.body.y,
+          playerInvulnerable:
+            this.player.combat.isInvulnerable || this.player.combat.dodgeTimer > 0,
+          playerBlocking: this.player.combat.isBlocking,
+        });
+        const speed = 5.4;
+        this.opponent.body.vx = bossOut.desiredMoveX * speed;
+        this.opponent.body.vz = bossOut.desiredMoveZ * speed;
+        this.opponent.yaw = bossOut.desiredYaw;
+        this.opponent.combat.yaw = bossOut.desiredYaw;
+
+        if (bossOut.phaseChangedTo) {
+          this.audio.playAwakeningStart(this.bossSystem.boss.primaryElement);
+          this.cameraRig.addTrauma(0.45);
+          this.opponent.rig.applyCosmetics(
+            this.bossSystem.boss.primaryElement,
+            {
+              armorHex: this.bossSystem.boss.armorHex,
+              clothHex: this.bossSystem.boss.clothHex,
+              glowHex: bossOut.phaseChangedTo.auraHex,
+              trimClothHex: bossOut.phaseChangedTo.auraHex,
+            },
+            { auraHex: bossOut.phaseChangedTo.auraHex },
+          );
+          this.pushBanner(
+            bossOut.phaseChangedTo.bannerText,
+            'warn',
+            this.bossSystem.boss.primaryElement,
+            2.4,
+          );
+        }
+
+        for (const det of bossOut.detonations) {
+          this.particles.emitShockwave(
+            det.telegraph.x,
+            0.08,
+            det.telegraph.z,
+            det.telegraph.element,
+            det.telegraph.radius,
+            0.55,
+          );
+          this.cameraRig.addTrauma(det.telegraph.kind === 'cataclysm_ring' ? 0.36 : 0.22);
+          this.audio.playAbilityCast(det.telegraph.element);
+          if (det.hitPlayer && det.damageApplied > 0) {
+            HealthSystem.applyDamage(this.player.combat, det.damageApplied);
+            this.player.combat.hitReactionTimer = 0.26;
+            this.pushBanner(
+              `${det.telegraph.patternName.toUpperCase()} -${det.damageApplied}`,
+              'hit',
+              det.telegraph.element,
+              1.1,
+            );
+          } else if (det.telegraph.kind === 'cataclysm_ring' && this.player.body.y > 1.15) {
+            this.pushBanner('DODGED SHOCKWAVE!', 'interaction', this.player.combat.element, 1.0);
+          }
+        }
+
+        this.syncBossTelegraphMeshes(bossOut.activeTelegraphs);
+      } else {
+        const oActions = this.opponent.updateAI(dt, this.totalElapsed, this.player, this.mode);
+        this.handleFighterActionSideEffects(this.opponent, oActions, false);
+      }
 
       // Step physics with dynamic Earth Wall, Ice Prison & Destructible Prop obstacles
       const propObstacles = this.arena.props.getDynamicObstacles();
@@ -1116,8 +1446,8 @@ export class GameEngine {
         this.input.consumeEvolutionActions();
       }
 
-      // Light tactical AI Evolution usage in non-training duels
-      if (this.mode !== 'training' && this.opponent.combat.hp > 0) {
+      // Light tactical AI Evolution usage in non-training duels (disabled in boss mode — boss uses its own phases/patterns)
+      if (this.mode !== 'training' && this.mode !== 'boss' && this.opponent.combat.hp > 0) {
         const aiDist = Math.hypot(this.player.body.x - this.opponent.body.x, this.player.body.z - this.opponent.body.z);
         if (UltimateAbilitySystem.canActivate(this.opponent.combat) && aiDist < 9.0) {
           const ult = UltimateAbilitySystem.activate(this.opponent.combat);
@@ -1579,6 +1909,153 @@ export class GameEngine {
     this.evolutionEvents.clear();
     this.evolutionVfx.clear();
     this.elementalVfx.clearAll();
+    this.clearBossTelegraphMeshes();
+  }
+
+  private clearBossTelegraphMeshes(): void {
+    for (const entry of this.bossTelegraphMeshes.values()) {
+      this.scene.remove(entry.group);
+      entry.fill.geometry.dispose();
+      (entry.fill.material as THREE.Material).dispose();
+      entry.ring.geometry.dispose();
+      (entry.ring.material as THREE.Material).dispose();
+    }
+    this.bossTelegraphMeshes.clear();
+  }
+
+  private syncBossTelegraphMeshes(telegraphs: ActiveBossTelegraph[]): void {
+    const aliveIds = new Set(telegraphs.map((t) => t.id));
+    for (const [id, entry] of this.bossTelegraphMeshes.entries()) {
+      if (!aliveIds.has(id)) {
+        this.scene.remove(entry.group);
+        entry.fill.geometry.dispose();
+        (entry.fill.material as THREE.Material).dispose();
+        entry.ring.geometry.dispose();
+        (entry.ring.material as THREE.Material).dispose();
+        this.bossTelegraphMeshes.delete(id);
+      }
+    }
+
+    for (const tg of telegraphs) {
+      let entry = this.bossTelegraphMeshes.get(tg.id);
+      if (!entry) {
+        const group = new THREE.Group();
+        const hex = ELEMENT_DEFINITIONS[tg.element].primaryHex;
+        const fillGeo = new THREE.CircleGeometry(1, 36);
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: hex,
+          transparent: true,
+          opacity: 0.22,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const fill = new THREE.Mesh(fillGeo, fillMat);
+        fill.rotation.x = -Math.PI / 2;
+        fill.position.y = 0.05;
+
+        const ringGeo = new THREE.RingGeometry(0.92, 1.0, 42);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: tg.kind === 'cataclysm_ring' ? '#fef08a' : hex,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.07;
+
+        group.add(fill, ring);
+        this.scene.add(group);
+        entry = { group, fill, ring };
+        this.bossTelegraphMeshes.set(tg.id, entry);
+      }
+
+      const progress = Math.max(0, Math.min(1, tg.elapsed / Math.max(0.05, tg.duration)));
+      entry.group.position.set(tg.x, 0, tg.z);
+      entry.group.visible = tg.elapsed >= 0;
+      const fillScale = Math.max(0.08, tg.radius * progress);
+      entry.fill.scale.setScalar(fillScale);
+      entry.ring.scale.setScalar(tg.radius);
+      const fillMat = entry.fill.material as THREE.MeshBasicMaterial;
+      const ringMat = entry.ring.material as THREE.MeshBasicMaterial;
+      if (tg.detonated) {
+        const fade = Math.max(0, 1 - (tg.elapsed - tg.duration) / 0.35);
+        fillMat.opacity = 0.5 * fade;
+        ringMat.opacity = 0.95 * fade;
+      } else {
+        fillMat.opacity = 0.16 + progress * 0.28;
+        ringMat.opacity = 0.55 + Math.sin(this.totalElapsed * 14) * 0.25;
+      }
+    }
+  }
+
+  private stepSpectatorPlaying(dt: number): void {
+    this.spectatorAngle += dt * 0.09;
+    const remoteSample = this.onlineRemoteBuffer.sample(performance.now());
+    if (remoteSample) {
+      this.opponent.applyInterpolatedRemoteState(remoteSample, dt, this.totalElapsed);
+    }
+    this.player.updateAnimationAndTransform(dt, this.totalElapsed);
+    if (this.onlineLatestSnapshot) {
+      this.elementalVfx.syncNetworkState(
+        dt,
+        this.totalElapsed,
+        this.onlineLatestSnapshot.activeInstances,
+        this.onlineLatestSnapshot.zones,
+      );
+      if (this.onlineLatestSnapshot.traps) {
+        this.evolutionVfx.syncTraps(
+          this.onlineLatestSnapshot.traps.map((t) => ({ ...t, element: t.element })),
+          this.totalElapsed,
+        );
+      }
+      if (this.onlineLatestSnapshot.decoys) {
+        this.evolutionVfx.syncDecoys(this.onlineLatestSnapshot.decoys, this.totalElapsed);
+      }
+    }
+    this.evolutionVfx.update(dt);
+    this.particles.update(dt);
+
+    const p1 = this.player.body;
+    const p2 = this.opponent.body;
+    let camX = 0;
+    let camY = 9.5;
+    let camZ = 18;
+    let lookX = (p1.x + p2.x) * 0.5;
+    let lookY = 1.4;
+    let lookZ = (p1.z + p2.z) * 0.5;
+
+    if (this.spectatorCameraMode === 'player1') {
+      camX = p1.x - Math.sin(this.player.yaw) * 7.2;
+      camY = 3.6;
+      camZ = p1.z - Math.cos(this.player.yaw) * 7.2;
+      lookX = p1.x * 0.65 + p2.x * 0.35;
+      lookZ = p1.z * 0.65 + p2.z * 0.35;
+    } else if (this.spectatorCameraMode === 'player2') {
+      camX = p2.x - Math.sin(this.opponent.yaw) * 7.2;
+      camY = 3.6;
+      camZ = p2.z - Math.cos(this.opponent.yaw) * 7.2;
+      lookX = p2.x * 0.65 + p1.x * 0.35;
+      lookZ = p2.z * 0.65 + p1.z * 0.35;
+    } else {
+      const span = Math.max(12, Math.min(26, Math.hypot(p1.x - p2.x, p1.z - p2.z) + 10));
+      camX = lookX + Math.sin(this.spectatorAngle) * span;
+      camZ = lookZ + Math.cos(this.spectatorAngle) * span;
+      camY = 7.4 + span * 0.22;
+    }
+
+    const alpha = 1 - Math.exp(-5 * dt);
+    this.camera.position.x += (camX - this.camera.position.x) * alpha;
+    this.camera.position.y += (camY - this.camera.position.y) * alpha;
+    this.camera.position.z += (camZ - this.camera.position.z) * alpha;
+    this.camera.lookAt(lookX, lookY, lookZ);
+
+    this.hudEmitTimer += dt;
+    if (this.hudEmitTimer >= 0.08) {
+      this.hudEmitTimer = 0;
+      this.emitHudSnapshot();
+    }
   }
 
   private finishMatch(
@@ -2084,6 +2561,25 @@ export class GameEngine {
               reconnectGraceRemaining: Math.ceil(this.onlineReconnectGrace),
             }
           : undefined,
+      boss:
+        this.mode === 'boss' && this.bossSystem && this.activeBossId
+          ? (() => {
+              const banner = this.bossSystem.getCurrentBanner();
+              return {
+                bossId: this.bossSystem.boss.id,
+                name: this.bossSystem.boss.name,
+                epithet: this.bossSystem.boss.epithet,
+                phase: this.bossSystem.currentPhase.phase,
+                phaseLabel: this.bossSystem.currentPhase.label,
+                auraHex: this.bossSystem.currentPhase.auraHex,
+                hp: Math.max(0, Math.round(this.opponent.combat.hp)),
+                maxHp: this.opponent.combat.maxHp,
+                telegraphText: banner ? banner.text : null,
+                telegraphProgress: banner ? banner.progress : 0,
+              };
+            })()
+          : null,
+      spectating: this.isSpectating,
     });
   }
 
@@ -2092,6 +2588,11 @@ export class GameEngine {
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.clearActiveEffects();
     this.evolutionVfx.dispose();
     this.arena.dispose();

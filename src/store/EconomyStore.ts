@@ -25,6 +25,7 @@ export function createInitialEconomyState(): EconomyState {
   return {
     elmBalance: STARTER_ELM_BALANCE,
     ownedItemIds: [],
+    favoriteItemIds: [],
     equipped: {
       characterSkinId: null,
       abilitySkinId: null,
@@ -38,6 +39,7 @@ export function createInitialEconomyState(): EconomyState {
     premiumPassUnlocked: false,
     claimedFreeLevels: [],
     claimedPremiumLevels: [],
+    claimHistory: [],
     challenges: createDefaultDailyChallenges(),
     totalMatchesCompleted: 0,
     totalInteractionsTriggered: 0,
@@ -50,14 +52,24 @@ export function loadEconomyState(): EconomyState {
     if (!raw) return createInitialEconomyState();
     const parsed = JSON.parse(raw) as Partial<EconomyState>;
     const defaults = createInitialEconomyState();
+    const existingChallenges = Array.isArray(parsed.challenges) ? parsed.challenges : [];
+    const defaultChallenges = createDefaultDailyChallenges();
+    const mergedChallenges = [...existingChallenges];
+    for (const defCh of defaultChallenges) {
+      if (!mergedChallenges.some((c) => c.id === defCh.id)) {
+        mergedChallenges.push(defCh);
+      }
+    }
     return {
       ...defaults,
       ...parsed,
       equipped: { ...defaults.equipped, ...(parsed.equipped ?? {}) },
-      challenges: Array.isArray(parsed.challenges) && parsed.challenges.length > 0 ? parsed.challenges : defaults.challenges,
+      challenges: mergedChallenges.length > 0 ? mergedChallenges : defaults.challenges,
       ownedItemIds: Array.isArray(parsed.ownedItemIds) ? parsed.ownedItemIds : [],
+      favoriteItemIds: Array.isArray(parsed.favoriteItemIds) ? parsed.favoriteItemIds : [],
       claimedFreeLevels: Array.isArray(parsed.claimedFreeLevels) ? parsed.claimedFreeLevels : [],
       claimedPremiumLevels: Array.isArray(parsed.claimedPremiumLevels) ? parsed.claimedPremiumLevels : [],
+      claimHistory: Array.isArray(parsed.claimHistory) ? parsed.claimHistory : [],
     };
   } catch {
     return createInitialEconomyState();
@@ -106,6 +118,15 @@ export function isItemOwned(state: EconomyState, itemId: string): boolean {
     return item.bundleItemIds.every((cid) => state.ownedItemIds.includes(cid));
   }
   return state.ownedItemIds.includes(itemId);
+}
+
+export function toggleFavoriteItem(state: EconomyState, itemId: string): EconomyState {
+  const prev = state.favoriteItemIds ?? [];
+  const exists = prev.includes(itemId);
+  return {
+    ...state,
+    favoriteItemIds: exists ? prev.filter((id) => id !== itemId) : [...prev, itemId],
+  };
 }
 
 export function purchaseCosmeticItem(
@@ -252,6 +273,13 @@ export function claimBattlePassReward(
     nextOwned.add(reward.cosmeticId);
   }
 
+  const historyEntry = {
+    id: `bp_${track}_${level}`,
+    label: `Lv.${level} ${track === 'free' ? 'Free' : 'Premium'} — ${reward.label}`,
+    track,
+    claimedAt: new Date().toISOString(),
+  };
+
   return {
     ok: true,
     nextState: {
@@ -260,6 +288,7 @@ export function claimBattlePassReward(
       ownedItemIds: Array.from(nextOwned),
       claimedFreeLevels: track === 'free' ? [...state.claimedFreeLevels, level] : state.claimedFreeLevels,
       claimedPremiumLevels: track === 'premium' ? [...state.claimedPremiumLevels, level] : state.claimedPremiumLevels,
+      claimHistory: [historyEntry, ...(state.claimHistory ?? [])].slice(0, 60),
     },
   };
 }
@@ -272,10 +301,11 @@ export function applyMatchProgression(
   const updatedChallenges = state.challenges.map((ch) => {
     if (ch.claimed) return ch;
     let delta = 0;
-    if (ch.id === 'dc_damage_1500') delta = stats.damageDealt;
-    else if (ch.id === 'dc_abilities_10') delta = stats.abilitiesCast;
-    else if (ch.id === 'dc_interactions_2') delta = stats.interactionsTriggered;
-    else if (ch.id === 'dc_match_1') delta = 1;
+    if (ch.id === 'dc_damage_1500' || ch.id === 'wc_damage_6000') delta = stats.damageDealt;
+    else if (ch.id === 'dc_abilities_10' || ch.id === 'wc_abilities_35') delta = stats.abilitiesCast;
+    else if (ch.id === 'dc_interactions_2' || ch.id === 'sc_interactions_12') delta = stats.interactionsTriggered;
+    else if (ch.id === 'dc_match_1' || ch.id === 'sc_matches_15') delta = 1;
+    else if (ch.id === 'wc_wins_3' && stats.victory) delta = 1;
     return {
       ...ch,
       progress: Math.min(ch.target, ch.progress + delta),
@@ -302,6 +332,12 @@ export function claimDailyChallenge(
   if (!target || target.claimed || target.progress < target.target) {
     return { nextState: state, ok: false };
   }
+  const historyEntry = {
+    id: `ch_${challengeId}_${Date.now()}`,
+    label: `${target.title} (+${target.rewardXp} XP, +${target.rewardElm} ELM)`,
+    track: 'challenge' as const,
+    claimedAt: new Date().toISOString(),
+  };
   return {
     ok: true,
     nextState: {
@@ -309,6 +345,7 @@ export function claimDailyChallenge(
       elmBalance: state.elmBalance + target.rewardElm,
       battlePassXp: state.battlePassXp + target.rewardXp,
       challenges: state.challenges.map((c) => (c.id === challengeId ? { ...c, claimed: true } : c)),
+      claimHistory: [historyEntry, ...(state.claimHistory ?? [])].slice(0, 60),
     },
   };
 }

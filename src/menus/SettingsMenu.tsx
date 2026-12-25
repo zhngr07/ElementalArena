@@ -580,6 +580,40 @@ export function SettingsMenu({
                     `${Math.round(settings.environmentVolume * 100)}%`,
                     (val) => onChange({ ...settings, environmentVolume: val }),
                   )}
+                  {renderSlider(
+                    'ui-slider',
+                    t.settings.audio.uiVolume,
+                    settings.uiVolume ?? 0.8,
+                    0,
+                    1,
+                    0.05,
+                    `${Math.round((settings.uiVolume ?? 0.8) * 100)}%`,
+                    (val) => onChange({ ...settings, uiVolume: val }),
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0b0f17] border border-white/12 px-3.5 py-2.5">
+                  <div>
+                    <div className="text-xs font-semibold text-[#f1f5f9]">{t.settings.audio.haptics}</div>
+                    <div className="text-[11px] text-[#9aa4b4]">{t.settings.audio.hapticsDesc}</div>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="haptics-toggle"
+                    onClick={() =>
+                      onChange({
+                        ...settings,
+                        hapticsEnabled: !(settings.hapticsEnabled ?? true),
+                      })
+                    }
+                    className={`px-3.5 py-1.5 text-xs font-bold border cursor-pointer ${
+                      (settings.hapticsEnabled ?? true)
+                        ? 'bg-[#192233] border-[#d99b43]/70 text-[#fde68a]'
+                        : 'bg-[#0d1119] border-white/20 text-[#9aa4b4]'
+                    }`}
+                  >
+                    {(settings.hapticsEnabled ?? true) ? t.common.on : t.common.off}
+                  </button>
                 </div>
               </div>
             )}

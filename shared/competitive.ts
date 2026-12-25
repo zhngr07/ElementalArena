@@ -32,8 +32,276 @@ export const RANK_TIERS: RankTierDefinition[] = [
 ];
 
 export const DEFAULT_MMR = 1000;
+export const PLACEMENT_MATCHES_REQUIRED = 5;
 export const CURRENT_SEASON_ID = 'S1-AWAKENING';
+export const CURRENT_SEASON_NUMBER = 1;
 export const CURRENT_SEASON_LABEL = 'Season 1: Elemental Awakening';
+
+export interface SeasonConfig {
+  seasonNumber: number;
+  seasonId: string;
+  label: string;
+  description: string;
+  startDate: string;
+  endDate: string;
+  durationDays: number;
+}
+
+export const SEASON_CONFIG: SeasonConfig = {
+  seasonNumber: CURRENT_SEASON_NUMBER,
+  seasonId: CURRENT_SEASON_ID,
+  label: CURRENT_SEASON_LABEL,
+  description: 'Compete in Ranked 1v1, clear PvE Boss trials, and earn exclusive cosmetic crests. Zero pay-to-win mechanics.',
+  startDate: '2026-12-01T00:00:00.000Z',
+  endDate: '2027-03-01T00:00:00.000Z',
+  durationDays: 90,
+};
+
+export interface SeasonalChallengeDefinition {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  seasonXpReward: number;
+  metric: 'matches_played' | 'ranked_matches' | 'wins' | 'abilities_cast' | 'boss_kills' | 'damage_dealt';
+}
+
+export const SEASONAL_CHALLENGES: SeasonalChallengeDefinition[] = [
+  {
+    id: 'sc_matches_5',
+    title: 'Arena Challenger',
+    description: 'Complete 5 online matches (Casual or Ranked).',
+    target: 5,
+    seasonXpReward: 150,
+    metric: 'matches_played',
+  },
+  {
+    id: 'sc_ranked_3',
+    title: 'Ranked Contender',
+    description: 'Play 3 Ranked 1v1 duels toward your division.',
+    target: 3,
+    seasonXpReward: 180,
+    metric: 'ranked_matches',
+  },
+  {
+    id: 'sc_wins_3',
+    title: 'Elemental Momentum',
+    description: 'Win 3 online duels this season.',
+    target: 3,
+    seasonXpReward: 220,
+    metric: 'wins',
+  },
+  {
+    id: 'sc_abilities_25',
+    title: 'Arcane Surge',
+    description: 'Cast 25 elemental abilities in online matches.',
+    target: 25,
+    seasonXpReward: 160,
+    metric: 'abilities_cast',
+  },
+  {
+    id: 'sc_boss_1',
+    title: 'Vault Breaker',
+    description: 'Defeat any PvE Boss in Boss Mode.',
+    target: 1,
+    seasonXpReward: 250,
+    metric: 'boss_kills',
+  },
+  {
+    id: 'sc_damage_2500',
+    title: 'Tempest Output',
+    description: 'Deal 2,500 total damage in online combat.',
+    target: 2500,
+    seasonXpReward: 200,
+    metric: 'damage_dealt',
+  },
+];
+
+export interface SeasonRewardDefinition {
+  id: string;
+  tier: number;
+  requiredSeasonXp: number;
+  rewardKind: 'title' | 'frame' | 'color_variant' | 'emblem';
+  rewardRefId: string;
+  label: string;
+  description: string;
+  accentHex: string;
+}
+
+export const SEASON_REWARDS: SeasonRewardDefinition[] = [
+  {
+    id: 'sr_tier_1',
+    tier: 1,
+    requiredSeasonXp: 100,
+    rewardKind: 'emblem',
+    rewardRefId: 'emblem_s1_spark',
+    label: 'S1 Spark Crest',
+    description: 'Seasonal participant mark displayed on your profile.',
+    accentHex: '#cbd5e1',
+  },
+  {
+    id: 'sr_tier_2',
+    tier: 2,
+    requiredSeasonXp: 250,
+    rewardKind: 'title',
+    rewardRefId: 'title_season_vanguard',
+    label: 'Title: Awakening Vanguard',
+    description: 'Exclusive Season 1 player title.',
+    accentHex: '#fde047',
+  },
+  {
+    id: 'sr_tier_3',
+    tier: 3,
+    requiredSeasonXp: 500,
+    rewardKind: 'color_variant',
+    rewardRefId: 'var_astral',
+    label: 'Color: Astral Dawn',
+    description: 'Luminous pale-cyan cosmetic trim for all elements.',
+    accentHex: '#7dd3fc',
+  },
+  {
+    id: 'sr_tier_4',
+    tier: 4,
+    requiredSeasonXp: 800,
+    rewardKind: 'frame',
+    rewardRefId: 'frame_season_crest',
+    label: 'Frame: S1 Awakening Crest',
+    description: 'Golden ornamental profile border for Season 1.',
+    accentHex: '#fbbf24',
+  },
+];
+
+export interface SeasonHistoryRecord {
+  seasonId: string;
+  seasonNumber: number;
+  finalMmr: number;
+  peakMmr: number;
+  tierLabel: string;
+  wins: number;
+  losses: number;
+  completedAt: string;
+}
+
+export interface BossPlayerRecord {
+  bossId: string;
+  kills: number;
+  attempts: number;
+  bestTimeSec: number | null;
+  lastKilledAt: string | null;
+}
+
+export type ClanEmblemId = 'flame' | 'wave' | 'stone' | 'gale' | 'crown' | 'shield';
+export type ClanRole = 'leader' | 'officer' | 'member';
+
+export const CLAN_EMBLEMS: Array<{ id: ClanEmblemId; label: string; colorHex: string }> = [
+  { id: 'flame', label: 'Solar Flame', colorHex: '#f97316' },
+  { id: 'wave', label: 'Glacial Tide', colorHex: '#38bdf8' },
+  { id: 'stone', label: 'Iron Bastion', colorHex: '#a3e635' },
+  { id: 'gale', label: 'Sky Tempest', colorHex: '#a78bfa' },
+  { id: 'crown', label: 'Sovereign Crown', colorHex: '#fbbf24' },
+  { id: 'shield', label: 'Sanctuary Shield', colorHex: '#e2e8f0' },
+];
+
+export interface ClanMember {
+  accountId: string;
+  displayName: string;
+  element: ElementId;
+  role: ClanRole;
+  mmr: number;
+  level: number;
+  joinedAt: string;
+}
+
+export interface ClanRecord {
+  id: string;
+  name: string;
+  tag: string;
+  emblemId: ClanEmblemId;
+  description: string;
+  leaderAccountId: string;
+  members: ClanMember[];
+  totalWins: number;
+  totalLosses: number;
+  totalMatches: number;
+  rating: number;
+  createdAt: string;
+}
+
+export interface ClanInvitation {
+  id: string;
+  clanId: string;
+  clanName: string;
+  clanTag: string;
+  inviterAccountId: string;
+  inviterName: string;
+  inviteeAccountId: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
+}
+
+export interface ClanLeaderboardEntry {
+  rank: number;
+  clanId: string;
+  name: string;
+  tag: string;
+  emblemId: ClanEmblemId;
+  memberCount: number;
+  rating: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+}
+
+export function getPlacementMatchesPlayed(profile: Pick<PersistentPlayerProfile, 'rankedWins' | 'rankedLosses' | 'rankedDraws'>): number {
+  return (profile.rankedWins || 0) + (profile.rankedLosses || 0) + (profile.rankedDraws || 0);
+}
+
+export function isInPlacement(profile: Pick<PersistentPlayerProfile, 'rankedWins' | 'rankedLosses' | 'rankedDraws'>): boolean {
+  return getPlacementMatchesPlayed(profile) < PLACEMENT_MATCHES_REQUIRED;
+}
+
+export function getPlacementProgress(profile: Pick<PersistentPlayerProfile, 'rankedWins' | 'rankedLosses' | 'rankedDraws'>): {
+  completed: number;
+  required: number;
+  inPlacement: boolean;
+} {
+  const completed = Math.min(PLACEMENT_MATCHES_REQUIRED, getPlacementMatchesPlayed(profile));
+  return {
+    completed,
+    required: PLACEMENT_MATCHES_REQUIRED,
+    inPlacement: completed < PLACEMENT_MATCHES_REQUIRED,
+  };
+}
+
+/**
+ * Pure rating-proximity matchmaking selector.
+ * Expands acceptable MMR gap over queue wait time so low-population servers still pair safely.
+ */
+export function findBestRankedPair(
+  candidates: Array<{ playerId: string; mmr: number; waitSeconds: number; blockedWith?: Set<string> }>,
+): [number, number] | null {
+  if (candidates.length < 2) return null;
+  let bestPair: [number, number] | null = null;
+  let bestDiff = Number.POSITIVE_INFINITY;
+
+  for (let i = 0; i < candidates.length; i++) {
+    for (let j = i + 1; j < candidates.length; j++) {
+      const a = candidates[i];
+      const b = candidates[j];
+      if (a.blockedWith?.has(b.playerId) || b.blockedWith?.has(a.playerId)) {
+        continue;
+      }
+      const maxWait = Math.max(a.waitSeconds, b.waitSeconds);
+      const allowedGap = Math.min(800, 150 + maxWait * 15);
+      const diff = Math.abs(a.mmr - b.mmr);
+      if (diff <= allowedGap && diff < bestDiff) {
+        bestDiff = diff;
+        bestPair = [i, j];
+      }
+    }
+  }
+  return bestPair;
+}
 
 export function getRankForMmr(mmr: number): RankTierDefinition {
   const safe = Math.max(0, Math.round(Number.isFinite(mmr) ? mmr : DEFAULT_MMR));
@@ -65,7 +333,14 @@ export function calculateMmrDelta(
   const safeOpponent = Math.max(100, opponentMmr);
   const expected = 1 / (1 + Math.pow(10, (safeOpponent - safePlayer) / 400));
   const score = outcome === 'win' ? 1 : outcome === 'loss' ? 0 : 0.5;
-  const kFactor = playerMatchesPlayed < 10 ? 36 : playerMatchesPlayed < 30 ? 28 : 22;
+  const kFactor =
+    playerMatchesPlayed < PLACEMENT_MATCHES_REQUIRED
+      ? 48
+      : playerMatchesPlayed < 15
+        ? 36
+        : playerMatchesPlayed < 30
+          ? 28
+          : 22;
   const raw = Math.round(kFactor * (score - expected));
   if (outcome === 'win') return Math.max(8, raw);
   if (outcome === 'loss') return Math.min(-6, raw);
@@ -171,6 +446,87 @@ export interface PersistentPlayerProfile {
   blockedAccountIds: string[];
   lastSeenAt: string;
   createdAt: string;
+  // Update 1.3 optional backward-compatible fields
+  selectedTitleId?: string;
+  selectedFrameId?: string;
+  selectedPoseId?: string;
+  selectedEmoteId?: string;
+  selectedColorVariantId?: string;
+  clanId?: string | null;
+  clanTag?: string | null;
+  tournamentsWon?: number;
+  bossRecords?: Record<string, BossPlayerRecord>;
+  seasonXp?: number;
+  seasonalProgress?: Record<string, number>;
+  claimedSeasonRewardIds?: string[];
+  seasonHistory?: SeasonHistoryRecord[];
+}
+
+/**
+ * Sanitized profile exposed on public REST routes — strips private lists (friends, blocked accounts).
+ */
+export interface PublicProfileDTO {
+  accountId: string;
+  displayName: string;
+  schoolAffiliation: string | null;
+  preferredElement: ElementId;
+  mmr: number;
+  seasonMmr: number;
+  peakMmr: number;
+  seasonId: string;
+  tierLabel: string;
+  level: number;
+  rankedWins: number;
+  rankedLosses: number;
+  rankedDraws: number;
+  casualWins: number;
+  casualLosses: number;
+  casualDraws: number;
+  maxCombo: number;
+  unlockedAchievements: string[];
+  elementStats: Record<ElementId, ElementStatsRecord>;
+  selectedTitleId: string;
+  selectedFrameId: string;
+  selectedPoseId: string;
+  clanTag: string | null;
+  tournamentsWon: number;
+  bossKills: number;
+  placementCompleted: number;
+  placementRequired: number;
+}
+
+export function toPublicProfileDTO(p: PersistentPlayerProfile): PublicProfileDTO {
+  const bossKills = Object.values(p.bossRecords ?? {}).reduce((sum, r) => sum + (r.kills || 0), 0);
+  const placement = getPlacementProgress(p);
+  return {
+    accountId: p.accountId,
+    displayName: p.displayName,
+    schoolAffiliation: p.schoolAffiliation,
+    preferredElement: p.preferredElement,
+    mmr: p.mmr,
+    seasonMmr: p.seasonMmr,
+    peakMmr: p.peakMmr,
+    seasonId: p.seasonId,
+    tierLabel: getRankForMmr(p.mmr).label,
+    level: getAccountLevelFromXp(p.accountXp).level,
+    rankedWins: p.rankedWins,
+    rankedLosses: p.rankedLosses,
+    rankedDraws: p.rankedDraws,
+    casualWins: p.casualWins,
+    casualLosses: p.casualLosses,
+    casualDraws: p.casualDraws,
+    maxCombo: p.maxCombo,
+    unlockedAchievements: [...p.unlockedAchievements],
+    elementStats: p.elementStats,
+    selectedTitleId: p.selectedTitleId ?? 'title_initiate',
+    selectedFrameId: p.selectedFrameId ?? 'frame_default',
+    selectedPoseId: p.selectedPoseId ?? 'pose_guardian',
+    clanTag: p.clanTag ?? null,
+    tournamentsWon: p.tournamentsWon ?? 0,
+    bossKills,
+    placementCompleted: placement.completed,
+    placementRequired: placement.required,
+  };
 }
 
 export interface MatchHistoryRecord {
@@ -212,6 +568,8 @@ export interface LeaderboardEntry {
   losses: number;
   winRatePct: number;
   level: number;
+  clanTag?: string | null;
+  selectedTitleId?: string;
 }
 
 export interface SchoolAnnouncement {
@@ -234,7 +592,8 @@ export interface TournamentMatchSlot {
   playerBName: string | null;
   winnerId: string | null;
   winnerName: string | null;
-  status: 'pending' | 'ready' | 'completed';
+  status: 'pending' | 'ready' | 'in_match' | 'completed';
+  activeMatchId?: string | null;
 }
 
 export interface SchoolTournament {
@@ -244,6 +603,8 @@ export interface SchoolTournament {
   arenaId: MultiplayerArenaId;
   maxParticipants: 4 | 8;
   status: 'registration' | 'in_progress' | 'completed';
+  creatorAccountId?: string;
+  scheduledAt?: string | null;
   participants: Array<{ accountId: string; displayName: string; element: ElementId }>;
   bracket: TournamentMatchSlot[];
   winnerAccountId: string | null;
@@ -282,7 +643,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     id: 'silver_ascendant',
     title: 'Silver Ascendant',
     description: 'Reach Silver rank (1000+ MMR) with at least 1 ranked win.',
-    cosmeticRewardLabel: 'Aura Trim: Silver Glint',
+    cosmeticRewardLabel: 'Frame: Silver Glint',
     evaluate: (p) => p.peakMmr >= 1000 && p.rankedWins >= 1,
   },
   {
@@ -296,7 +657,7 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     id: 'element_master_combo',
     title: 'Chain Tactician',
     description: 'Achieve a 5-hit or higher combo in online combat.',
-    cosmeticRewardLabel: 'Title: Flow Weaver',
+    cosmeticRewardLabel: 'Title: Flow Weaver & Victory Pose',
     evaluate: (p) => p.maxCombo >= 5,
   },
   {
@@ -320,6 +681,27 @@ export const ACHIEVEMENT_CATALOG: AchievementDefinition[] = [
     cosmeticRewardLabel: 'Banner: Veteran Duelist',
     evaluate: (p) =>
       p.rankedWins + p.rankedLosses + p.rankedDraws + p.casualWins + p.casualLosses + p.casualDraws >= 10,
+  },
+  {
+    id: 'boss_colossus_slayer',
+    title: 'Colossus Breaker',
+    description: 'Defeat the Obsidian Colossus in PvE Boss Mode.',
+    cosmeticRewardLabel: 'Title: Colossus Breaker & Obsidian Frame',
+    evaluate: (p) => (p.bossRecords?.obsidian_colossus?.kills ?? 0) >= 1,
+  },
+  {
+    id: 'boss_tempest_slayer',
+    title: 'Tempest Breaker',
+    description: 'Defeat the Tempest Sovereign in PvE Boss Mode.',
+    cosmeticRewardLabel: 'Title: Tempest Breaker & Celestial Frame',
+    evaluate: (p) => (p.bossRecords?.tempest_sovereign?.kills ?? 0) >= 1,
+  },
+  {
+    id: 'tournament_champion',
+    title: 'Bracket Champion',
+    description: 'Win a server-validated 1v1 tournament.',
+    cosmeticRewardLabel: 'Title: Bracket Champion',
+    evaluate: (p) => (p.tournamentsWon ?? 0) >= 1,
   },
 ];
 
@@ -371,6 +753,19 @@ export function createDefaultPlayerProfile(
     blockedAccountIds: [],
     lastSeenAt: now,
     createdAt: now,
+    selectedTitleId: 'title_initiate',
+    selectedFrameId: 'frame_default',
+    selectedPoseId: 'pose_guardian',
+    selectedEmoteId: 'emote_salute',
+    selectedColorVariantId: 'var_default',
+    clanId: null,
+    clanTag: null,
+    tournamentsWon: 0,
+    bossRecords: {},
+    seasonXp: 0,
+    seasonalProgress: {},
+    claimedSeasonRewardIds: [],
+    seasonHistory: [],
   };
 }
 
@@ -407,6 +802,7 @@ export function buildSingleEliminationBracket(
       winnerId: autoBye ? a.accountId : null,
       winnerName: autoBye ? a.displayName : null,
       status: autoBye ? 'completed' : a && b ? 'ready' : 'pending',
+      activeMatchId: null,
     });
   }
 
@@ -426,6 +822,7 @@ export function buildSingleEliminationBracket(
         winnerId: null,
         winnerName: null,
         status: 'pending',
+        activeMatchId: null,
       });
     }
     prevRoundCount = nextCount;
@@ -433,3 +830,4 @@ export function buildSingleEliminationBracket(
   }
   return slots;
 }
+

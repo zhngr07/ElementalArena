@@ -1,6 +1,21 @@
-import { Coins, Crown, Globe, Package, Settings, ShoppingBag } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  Coins,
+  Compass,
+  Crown,
+  Globe,
+  Package,
+  Settings,
+  Shield,
+  ShoppingBag,
+  Skull,
+  Trophy,
+  User,
+  Users,
+} from 'lucide-react';
 import { ELEMENT_DEFINITIONS } from '../elements/ElementDefinitions';
-import type { EconomyState, ElementId } from '../core/types';
+import type { EconomyState, ElementId, GameScreen } from '../core/types';
 import { useI18n } from '../i18n/i18n';
 import { detectPlatform } from '../platform/PlatformDetector';
 import { CURRENCY_SHORT } from '../store/StoreCatalog';
@@ -20,6 +35,7 @@ interface MainMenuProps {
   onOpenTopUp: () => void;
   onSettings: () => void;
   onExit: () => void;
+  onNavigate?: (screen: GameScreen) => void;
 }
 
 export function MainMenu({
@@ -35,6 +51,7 @@ export function MainMenu({
   onOpenTopUp,
   onSettings,
   onExit,
+  onNavigate,
 }: MainMenuProps) {
   const { t, lang: language, setLanguage } = useI18n();
   const elMeta = ELEMENT_DEFINITIONS[selectedElement];
@@ -159,7 +176,7 @@ export function MainMenu({
       {/* Minimalist Navigation Grid (2 cols on compact landscape phones, calm vertical stack on desktop) */}
       <nav
         aria-label="Main Menu"
-        className="grid grid-cols-2 lg:flex lg:flex-col gap-1.5 lg:gap-1.5 w-full max-w-[520px] lg:max-w-[395px] my-auto py-1.5 lg:py-3"
+        className="grid grid-cols-2 lg:flex lg:flex-col gap-1.5 lg:gap-1.5 w-full max-w-[600px] lg:max-w-[395px] my-auto py-1.5 lg:py-3"
       >
         <button
           type="button"
@@ -187,6 +204,83 @@ export function MainMenu({
         </button>
 
         <div className="hidden lg:block h-px bg-white/18 my-0.5" />
+
+        {onNavigate && (
+          <div className="col-span-2 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              data-testid="nav-hub"
+              onClick={() => onNavigate('hub')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-2 font-display text-[11px] font-bold tracking-wider text-[#f7e1b5] bg-[#101824]/68 hover:bg-[#1a2738]/85 border border-[#d99b43]/40 cursor-pointer"
+            >
+              <Compass size={13} className="text-[#d99b43] shrink-0" />
+              <span className="truncate">{t.menu.hub}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-ranked"
+              onClick={() => onNavigate('ranked')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-2 font-display text-[11px] font-bold tracking-wider text-[#e0f2fe] bg-[#101824]/68 hover:bg-[#1a2738]/85 border border-[#38bdf8]/35 cursor-pointer"
+            >
+              <Shield size={13} className="text-[#38bdf8] shrink-0" />
+              <span className="truncate">{t.menu.ranked}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-tournaments"
+              onClick={() => onNavigate('tournaments')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2 lg:px-2.5 py-2 font-display text-[10px] lg:text-[11px] font-bold tracking-wide lg:tracking-wider text-[#f5ecd6] bg-[#101824]/68 hover:bg-[#1a2738]/85 border border-white/18 cursor-pointer"
+            >
+              <Trophy size={13} className="text-[#d99b43] shrink-0" />
+              <span className="truncate">{t.menu.tournaments}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-boss-mode"
+              onClick={() => onNavigate('boss_mode')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-2 font-display text-[11px] font-bold tracking-wider text-[#fecaca] bg-[#1a1114]/72 hover:bg-[#2a171c]/88 border border-[#ef4444]/40 cursor-pointer"
+            >
+              <Skull size={13} className="text-[#ef4444] shrink-0" />
+              <span className="truncate">{t.menu.bossMode}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-clans"
+              onClick={() => onNavigate('clans')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-1.5 font-display text-[10px] font-bold tracking-wider text-[#e2e8f0] bg-[#101824]/56 hover:bg-[#1a2738]/75 border border-white/15 cursor-pointer"
+            >
+              <Users size={12} className="text-[#a78bfa] shrink-0" />
+              <span className="truncate">{t.menu.clans}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-season"
+              onClick={() => onNavigate('season')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-1.5 font-display text-[10px] font-bold tracking-wider text-[#dcfce7] bg-[#101824]/56 hover:bg-[#1a2738]/75 border border-white/15 cursor-pointer"
+            >
+              <Calendar size={12} className="text-[#4ade80] shrink-0" />
+              <span className="truncate">{t.menu.season}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-profile"
+              onClick={() => onNavigate('profile')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-1.5 font-display text-[10px] font-bold tracking-wider text-[#e2e8f0] bg-[#101824]/56 hover:bg-[#1a2738]/75 border border-white/15 cursor-pointer"
+            >
+              <User size={12} className="text-[#cbd5e1] shrink-0" />
+              <span className="truncate">{t.menu.profile}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="nav-leaderboards"
+              onClick={() => onNavigate('leaderboards')}
+              className="flex items-center justify-center lg:justify-start gap-1.5 px-2.5 py-1.5 font-display text-[10px] font-bold tracking-wider text-[#f7e1b5] bg-[#101824]/56 hover:bg-[#1a2738]/75 border border-white/15 cursor-pointer"
+            >
+              <Award size={12} className="text-[#d99b43] shrink-0" />
+              <span className="truncate">{t.menu.leaderboards}</span>
+            </button>
+          </div>
+        )}
 
         <button
           type="button"

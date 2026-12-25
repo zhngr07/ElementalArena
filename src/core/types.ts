@@ -94,6 +94,8 @@ export interface GameSettings {
   musicVolume: number; // 0 to 1
   masterVolume: number; // 0 to 1
   environmentVolume: number; // 0 to 1
+  uiVolume?: number; // 0 to 1
+  hapticsEnabled?: boolean;
   resolutionScale: ResolutionScale;
   cameraShakeIntensity: number; // 0 to 2.0
   combatVfxQuality: CombatVfxQuality;
@@ -122,6 +124,7 @@ export type GameMode =
   | 'challenge'
   | 'elemental_trial'
   | 'endurance'
+  | 'boss'
   | 'online';
 
 export type AIPersonalityId =
@@ -158,7 +161,15 @@ export interface AIDebugSnapshot {
 
 export type GameScreen =
   | 'title'
+  | 'hub'
   | 'online'
+  | 'ranked'
+  | 'tournaments'
+  | 'boss_mode'
+  | 'clans'
+  | 'season'
+  | 'profile'
+  | 'leaderboards'
   | 'control_guide'
   | 'elements'
   | 'store'
@@ -166,6 +177,7 @@ export type GameScreen =
   | 'battle_pass'
   | 'settings'
   | 'playing'
+  | 'spectating'
   | 'paused'
   | 'gameover'
   | 'online_results'
@@ -313,6 +325,20 @@ export interface MatchHUDState {
   activeTrapCount?: number;
   activeDecoyCount?: number;
   activeTerrainLabels?: string[];
+  // Update 1.3 PvE Boss HUD data
+  boss?: {
+    bossId: string;
+    name: string;
+    epithet: string;
+    phase: 1 | 2 | 3;
+    phaseLabel: string;
+    auraHex: string;
+    hp: number;
+    maxHp: number;
+    telegraphText: string | null;
+    telegraphProgress: number;
+  } | null;
+  spectating?: boolean;
 }
 
 export interface MatchResultStats {
@@ -403,7 +429,7 @@ export interface ProgressionState {
 
 // ================= COSMETICS, STORE & BATTLE PASS =================
 
-export type RarityTier = 'common' | 'rare' | 'epic' | 'legendary';
+export type RarityTier = 'common' | 'rare' | 'epic' | 'legendary' | 'mythic';
 
 export type CosmeticCategory =
   | 'character_skins'
@@ -494,16 +520,26 @@ export interface DailyChallenge {
   rewardXp: number;
   rewardElm: number;
   claimed: boolean;
+  challengeType?: 'daily' | 'weekly' | 'seasonal';
+}
+
+export interface ClaimHistoryEntry {
+  id: string;
+  label: string;
+  track: 'free' | 'premium' | 'challenge';
+  claimedAt: string;
 }
 
 export interface EconomyState {
   elmBalance: number;
   ownedItemIds: string[];
+  favoriteItemIds?: string[];
   equipped: EquippedCosmetics;
   battlePassXp: number;
   premiumPassUnlocked: boolean;
   claimedFreeLevels: number[];
   claimedPremiumLevels: number[];
+  claimHistory?: ClaimHistoryEntry[];
   challenges: DailyChallenge[];
   totalMatchesCompleted: number;
   totalInteractionsTriggered: number;

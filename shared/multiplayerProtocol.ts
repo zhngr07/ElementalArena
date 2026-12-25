@@ -7,14 +7,21 @@ import type {
 } from '../src/core/types.ts';
 import type { MultiplayerArenaId } from './ArenaConfigs.ts';
 import type {
+  ClanEmblemId,
+  ClanInvitation,
+  ClanLeaderboardEntry,
+  ClanRecord,
   LeaderboardEntry,
+  MatchHistoryRecord,
   PersistentPlayerProfile,
   PlatformKind,
   PlayerReportRecord,
   QueueMode,
   SchoolAnnouncement,
   SchoolTournament,
+  SeasonConfig,
 } from './competitive.ts';
+import type { BossId } from './bosses.ts';
 
 export type OnlineConnectionStatus =
   | 'disconnected'
@@ -414,6 +421,39 @@ export interface LocalOnlineMatchHistoryEntry {
   mmrDelta?: number;
 }
 
+export interface HubPlayerPresence {
+  playerId: string;
+  accountId?: string;
+  displayName: string;
+  element: ElementId;
+  level: number;
+  mmr: number;
+  rankTierLabel: string;
+  clanTag?: string | null;
+  selectedTitleId?: string;
+  selectedFrameId?: string;
+  selectedColorVariantId?: string;
+  x: number;
+  z: number;
+  yaw: number;
+  moving: boolean;
+  lastEmoteId?: string | null;
+  lastEmoteAtMs?: number;
+}
+
+export interface LiveMatchSummary {
+  matchId: string;
+  arenaId: MultiplayerArenaId;
+  queueMode: QueueMode | 'private';
+  phase: 'countdown' | 'active' | 'paused_reconnect' | 'finished';
+  timeRemaining: number;
+  spectatorCount: number;
+  players: [
+    { displayName: string; element: ElementId; hp: number; maxHp: number; mmr?: number; rankTierLabel?: string },
+    { displayName: string; element: ElementId; hp: number; maxHp: number; mmr?: number; rankTierLabel?: string },
+  ];
+}
+
 export type ClientMessage =
   | {
       type: 'hello';
@@ -438,6 +478,14 @@ export type ClientMessage =
       abilitySkinId?: string | null;
       schoolAffiliation?: string | null;
       platform?: PlatformKind;
+    }
+  | {
+      type: 'update_cosmetics';
+      selectedTitleId?: string;
+      selectedFrameId?: string;
+      selectedPoseId?: string;
+      selectedEmoteId?: string;
+      selectedColorVariantId?: string;
     }
   | { type: 'queue_join'; queueMode?: QueueMode; arenaId?: MultiplayerArenaId }
   | { type: 'queue_leave' }
@@ -468,15 +516,47 @@ export type ClientMessage =
       schoolTag: string;
       arenaId: MultiplayerArenaId;
       maxParticipants: 4 | 8;
+      scheduledAt?: string | null;
     }
   | { type: 'join_tournament'; tournamentId: string }
   | { type: 'start_tournament'; tournamentId: string }
+  | { type: 'tournament_launch_match'; tournamentId: string; slotId: string }
   | {
       type: 'create_announcement';
       title: string;
       body: string;
       category: SchoolAnnouncement['category'];
       schoolTag: string;
+    }
+  // Elemental Hub (real connected players only)
+  | { type: 'hub_join' }
+  | { type: 'hub_leave' }
+  | { type: 'hub_move'; x: number; z: number; yaw: number; moving: boolean }
+  | { type: 'hub_emote'; emoteId: string }
+  // Spectator Mode
+  | { type: 'spectate_list' }
+  | { type: 'spectate_join'; matchId: string }
+  | { type: 'spectate_leave' }
+  // Clans & Guilds
+  | { type: 'request_clans_state' }
+  | { type: 'clan_create'; name: string; tag: string; emblemId: ClanEmblemId; description: string }
+  | { type: 'clan_invite'; inviteeAccountId: string }
+  | { type: 'clan_respond_invite'; inviteId: string; accept: boolean }
+  | { type: 'clan_leave' }
+  | { type: 'clan_kick'; memberAccountId: string }
+  // Seasonal System & Match History
+  | { type: 'request_season_state' }
+  | { type: 'claim_season_reward'; rewardId: string }
+  | { type: 'request_match_history' }
+  // PvE Boss Mode server-validated sessions
+  | { type: 'boss_session_start'; bossId: BossId }
+  | {
+      type: 'boss_session_complete';
+      sessionId: string;
+      bossId: BossId;
+      victory: boolean;
+      durationSeconds: number;
+      damageDealt: number;
     };
 
 export type ServerMessage =
@@ -519,6 +599,49 @@ export type ServerMessage =
   | { type: 'match_result'; result: OnlineMatchResultPayload }
   | { type: 'rematch_status'; votes: string[]; starting: boolean }
   | { type: 'pong'; clientTimeMs: number; serverTimeMs: number }
-  | { type: 'leaderboard_data'; global: LeaderboardEntry[]; school: LeaderboardEntry[]; schoolTag: string | null }
+  | {
+      type: 'leaderboard_data';
+      global: LeaderboardEntry[];
+      school: LeaderboardEntry[];
+      schoolTag: string | null;
+      seasonal?: LeaderboardEntry[];
+      clans?: ClanLeaderboardEntry[];
+    }
   | { type: 'community_state'; announcements: SchoolAnnouncement[]; tournaments: SchoolTournament[] }
+  | { type: 'hub_state'; players: HubPlayerPresence[] }
+  | { type: 'hub_player_emote'; playerId: string; emoteId: string }
+  | { type: 'live_matches_list'; matches: LiveMatchSummary[] }
+  | {
+      type: 'spectate_started';
+      matchId: string;
+      arenaId: MultiplayerArenaId;
+      config: OnlineMatchConfig;
+      fighters: [OnlinePlayerIdentity, OnlinePlayerIdentity];
+    }
+  | { type: 'spectate_stopped'; reason?: string }
+  | {
+      type: 'clans_state';
+      myClan: ClanRecord | null;
+      pendingInvites: ClanInvitation[];
+      leaderboard: ClanLeaderboardEntry[];
+      clans: ClanRecord[];
+    }
+  | {
+      type: 'season_state';
+      season: SeasonConfig;
+      seasonXp: number;
+      progress: Record<string, number>;
+      claimedRewardIds: string[];
+    }
+  | { type: 'match_history_data'; history: MatchHistoryRecord[] }
+  | { type: 'boss_session_started'; sessionId: string; bossId: BossId }
+  | {
+      type: 'boss_reward_granted';
+      bossId: BossId;
+      victory: boolean;
+      xpEarned: number;
+      elmBonus: number;
+      newlyUnlockedAchievements: string[];
+      newLevel: number;
+    }
   | { type: 'action_notice'; message: string };

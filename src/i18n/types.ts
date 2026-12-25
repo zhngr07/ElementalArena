@@ -78,6 +78,14 @@ export interface TranslationDictionary {
     battlePass: string;
     settings: string;
     settingsSub: string;
+    hub: string;
+    ranked: string;
+    tournaments: string;
+    bossMode: string;
+    clans: string;
+    season: string;
+    profile: string;
+    leaderboards: string;
     exit: string;
     controlHintDesktop: string;
     controlHintTouch: string;
@@ -185,6 +193,9 @@ export interface TranslationDictionary {
       sfxVolume: string;
       musicVolume: string;
       envVolume: string;
+      uiVolume: string;
+      haptics: string;
+      hapticsDesc: string;
       quickMute: string;
       muted: string;
       unmuted: string;

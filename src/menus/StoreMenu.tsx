@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Check, Coins, Eye, ShoppingBag } from 'lucide-react';
-import type { CosmeticCategory, CosmeticItem, EconomyState, RarityTier } from '../core/types';
+import { Check, Coins, Eye, Heart, RotateCcw, RotateCw, Search, ShoppingBag } from 'lucide-react';
+import type { CosmeticCategory, CosmeticItem, EconomyState, ElementId, RarityTier } from '../core/types';
 import {
   CATEGORY_ORDER,
   CURRENCY_PACKAGES,
@@ -18,6 +18,9 @@ interface StoreMenuProps {
   onEquipItem: (itemId: string) => void;
   onPreviewItem: (item: CosmeticItem) => void;
   onPurchaseCurrency: (packageId: string) => void;
+  onToggleFavorite?: (itemId: string) => void;
+  onRotatePreview?: (deltaYaw: number) => void;
+  onResetPreview?: () => void;
   onBack: () => void;
 }
 
@@ -28,22 +31,35 @@ export function StoreMenu({
   onEquipItem,
   onPreviewItem,
   onPurchaseCurrency,
+  onToggleFavorite,
+  onRotatePreview,
+  onResetPreview,
   onBack,
 }: StoreMenuProps) {
   const { lang, t } = useI18n();
-  const [activeCategory, setActiveCategory] = useState<CosmeticCategory>('character_skins');
+  const [activeCategory, setActiveCategory] = useState<CosmeticCategory | 'favorites'>('character_skins');
   const [rarityFilter, setRarityFilter] = useState<RarityTier | 'all'>('all');
+  const [elementFilter, setElementFilter] = useState<ElementId | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [confirmItem, setConfirmItem] = useState<CosmeticItem | null>(null);
   const [showTopUpModal, setShowTopUpModal] = useState(initialShowTopUp);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const favorites = economy.favoriteItemIds ?? [];
 
   const visibleItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return STORE_CATALOG.filter((item) => {
-      if (item.category !== activeCategory) return false;
+      if (activeCategory === 'favorites') {
+        if (!favorites.includes(item.id)) return false;
+      } else if (item.category !== activeCategory) {
+        return false;
+      }
       if (rarityFilter !== 'all' && item.rarity !== rarityFilter) return false;
+      if (elementFilter !== 'all' && item.element !== elementFilter && item.element !== 'all') return false;
+      if (q && !item.name.toLowerCase().includes(q) && !item.description.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [activeCategory, rarityFilter]);
+  }, [activeCategory, rarityFilter, elementFilter, searchQuery, favorites]);
 
   const handleConfirmPurchase = () => {
     if (!confirmItem) return;
@@ -129,57 +145,163 @@ export function StoreMenu({
               </button>
             );
           })}
+          <button
+            type="button"
+            data-testid="store-cat-favorites"
+            onClick={() => setActiveCategory('favorites')}
+            className={`px-2.5 sm:px-3 py-1.5 text-xs font-semibold border cursor-pointer whitespace-nowrap flex items-center gap-1 ${
+              activeCategory === 'favorites'
+                ? 'bg-[#be123c] text-white border-[#fda4af]/70'
+                : 'bg-[#0b0e15] text-[#fda4af] border-white/12 hover:border-[#fb7185]/50'
+            }`}
+          >
+            <Heart size={12} fill={activeCategory === 'favorites' ? 'currentColor' : 'none'} />
+            <span>{lang === 'ru' ? 'Избранное' : 'Favorites'} ({favorites.length})</span>
+          </button>
         </div>
 
-        {/* Rarity Filters + Status */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[#9aa4b4] mr-1">{lang === 'ru' ? 'Редкость:' : 'Rarity:'}</span>
-            {(['all', 'common', 'rare', 'epic', 'legendary'] as const).map((tier) => (
-              <button
-                key={tier}
-                type="button"
-                onClick={() => setRarityFilter(tier)}
-                className={`px-2.5 py-1 border text-[11px] uppercase tracking-wider cursor-pointer whitespace-nowrap ${
-                  rarityFilter === tier
-                    ? 'bg-[#1a2232] text-[#f7e1b5] border-[#d99b43]'
-                    : 'bg-[#0b0e15] text-[#9aa4b4] border-white/10 hover:text-[#f3f0ea]'
-                }`}
-              >
-                {tier === 'all' ? t.common.all : t.store.rarities[tier]}
-              </button>
-            ))}
+        {/* Search + Element + Rarity Filters + 3D Preview Rotate */}
+        <div className="flex flex-col gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative flex-1 min-w-[180px]">
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#64748b]" />
+              <input
+                type="text"
+                data-testid="store-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={lang === 'ru' ? 'Поиск предметов...' : 'Search cosmetics...'}
+                className="w-full bg-[#090c12] border border-white/15 pl-8 pr-3 py-1.5 text-xs text-[#f3f0ea] placeholder:text-[#64748b] outline-none focus:border-[#d99b43]/70"
+              />
+            </label>
+
+            <div className="flex items-center gap-1">
+              {(['all', 'fire', 'water', 'earth', 'air'] as const).map((el) => (
+                <button
+                  key={el}
+                  type="button"
+                  onClick={() => setElementFilter(el)}
+                  className={`px-2 py-1 border text-[10px] uppercase tracking-wider cursor-pointer whitespace-nowrap ${
+                    elementFilter === el
+                      ? 'bg-[#1a2232] text-[#f7e1b5] border-[#d99b43]'
+                      : 'bg-[#0b0e15] text-[#9aa4b4] border-white/10 hover:text-[#f3f0ea]'
+                  }`}
+                >
+                  {el === 'all' ? t.common.all : t.elements[el].name}
+                </button>
+              ))}
+            </div>
+
+            {onRotatePreview && (
+              <div className="hidden md:flex items-center gap-1 ml-auto">
+                <span className="text-[10px] uppercase tracking-wider text-[#9aa4b4] mr-1">
+                  {lang === 'ru' ? '3D:' : '3D:'}
+                </span>
+                <button
+                  type="button"
+                  data-testid="store-rotate-left"
+                  onClick={() => onRotatePreview(-0.55)}
+                  className="p-1.5 bg-[#0b0e15] hover:bg-[#1a2232] border border-white/15 text-[#cbd5e1] cursor-pointer"
+                  title={lang === 'ru' ? 'Повернуть влево' : 'Rotate Left'}
+                >
+                  <RotateCcw size={13} />
+                </button>
+                <button
+                  type="button"
+                  data-testid="store-rotate-right"
+                  onClick={() => onRotatePreview(0.55)}
+                  className="p-1.5 bg-[#0b0e15] hover:bg-[#1a2232] border border-white/15 text-[#cbd5e1] cursor-pointer"
+                  title={lang === 'ru' ? 'Повернуть вправо' : 'Rotate Right'}
+                >
+                  <RotateCw size={13} />
+                </button>
+                {onResetPreview && (
+                  <button
+                    type="button"
+                    onClick={onResetPreview}
+                    className="px-2 py-1 bg-[#0b0e15] hover:bg-[#1a2232] border border-white/15 text-[10px] text-[#cbd5e1] cursor-pointer"
+                  >
+                    {lang === 'ru' ? 'Сброс' : 'Reset'}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {statusMessage && (
-            <div className="text-xs font-semibold text-[#fde68a] bg-[#171d29] border border-[#d99b43]/40 px-3 py-1">
-              {statusMessage}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[#9aa4b4] mr-1">{lang === 'ru' ? 'Редкость:' : 'Rarity:'}</span>
+              {(['all', 'common', 'rare', 'epic', 'legendary', 'mythic'] as const).map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  data-testid={`store-rarity-${tier}`}
+                  onClick={() => setRarityFilter(tier)}
+                  className={`px-2.5 py-1 border text-[11px] uppercase tracking-wider cursor-pointer whitespace-nowrap ${
+                    rarityFilter === tier
+                      ? 'bg-[#1a2232] text-[#f7e1b5] border-[#d99b43]'
+                      : 'bg-[#0b0e15] text-[#9aa4b4] border-white/10 hover:text-[#f3f0ea]'
+                  }`}
+                >
+                  {tier === 'all' ? t.common.all : t.store.rarities[tier]}
+                </button>
+              ))}
             </div>
-          )}
+
+            {statusMessage && (
+              <div className="text-xs font-semibold text-[#fde68a] bg-[#171d29] border border-[#d99b43]/40 px-3 py-1">
+                {statusMessage}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Item Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 flex-1 overflow-y-auto pr-1 ea-scroll">
+          {visibleItems.length === 0 && (
+            <div className="col-span-full py-12 text-center text-xs text-[#9aa4b4] border border-dashed border-white/10">
+              {activeCategory === 'favorites'
+                ? lang === 'ru'
+                  ? 'Вы ещё не добавили предметы в избранное.'
+                  : 'No favorite cosmetics saved yet. Click the heart on any item.'
+                : lang === 'ru'
+                  ? 'Предметы по выбранным фильтрам не найдены.'
+                  : 'No items match the current filters.'}
+            </div>
+          )}
           {visibleItems.map((item) => {
             const rarityMeta = RARITY_CONFIG[item.rarity];
             const owned = isItemOwned(economy, item.id);
             const equipped = isItemEquipped(economy, item.id);
+            const isFav = favorites.includes(item.id);
 
             return (
               <div
                 key={item.id}
                 data-testid={`store-item-${item.id}`}
                 className="bg-[#0b0e15] border p-3.5 flex flex-col justify-between gap-3"
-                style={{ borderColor: `${rarityMeta.borderHex}80` }}
+                style={{ borderColor: `${rarityMeta.borderHex}90` }}
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
                     <span className="font-semibold uppercase tracking-wider" style={{ color: rarityMeta.colorHex }}>
                       {t.store.rarities[item.rarity]}
                     </span>
-                    <span className="text-[#9aa4b4] uppercase">
-                      {item.element === 'all' ? t.common.all : t.elements[item.element].name}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[#9aa4b4] uppercase">
+                        {item.element === 'all' ? t.common.all : t.elements[item.element].name}
+                      </span>
+                      {onToggleFavorite && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleFavorite(item.id)}
+                          aria-label={isFav ? 'Remove favorite' : 'Add favorite'}
+                          className={`cursor-pointer transition-colors ${isFav ? 'text-[#fb7185]' : 'text-[#475569] hover:text-[#fda4af]'}`}
+                        >
+                          <Heart size={13} fill={isFav ? 'currentColor' : 'none'} />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="font-display text-sm font-bold text-[#f3f0ea]">{item.name}</div>

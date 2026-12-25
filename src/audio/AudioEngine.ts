@@ -5,6 +5,7 @@ export class AudioEngine {
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private musicGain: GainNode | null = null;
+  private uiGain: GainNode | null = null;
   private environmentGain: GainNode | null = null;
   private droneOsc1: OscillatorNode | null = null;
   private droneOsc2: OscillatorNode | null = null;
@@ -17,6 +18,8 @@ export class AudioEngine {
   private musicVolume = 0.45;
   private masterVolume = 1.0;
   private environmentVolume = 0.65;
+  private uiVolume = 0.8;
+  private hapticsEnabled = true;
   private muted = false;
 
   private hasUserGesture = false;
@@ -24,24 +27,25 @@ export class AudioEngine {
   private wantsArenaAmbience = false;
   private activeVoices = 0;
   private readonly maxVoices = 14;
+  private readonly unlockHandler: () => void;
 
   constructor() {
+    this.unlockHandler = () => {
+      this.hasUserGesture = true;
+      if (this.wantsAmbientMusic && !this.droneStarted) {
+        this.startAmbientMusic();
+      }
+      if (this.wantsArenaAmbience && !this.envStarted) {
+        this.startArenaAmbience();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+    };
     if (typeof window !== 'undefined') {
-      const unlock = () => {
-        this.hasUserGesture = true;
-        if (this.wantsAmbientMusic && !this.droneStarted) {
-          this.startAmbientMusic();
-        }
-        if (this.wantsArenaAmbience && !this.envStarted) {
-          this.startArenaAmbience();
-        }
-        if (this.ctx && this.ctx.state === 'suspended') {
-          void this.ctx.resume().catch(() => {});
-        }
-      };
-      window.addEventListener('pointerdown', unlock, { passive: true });
-      window.addEventListener('touchstart', unlock, { passive: true });
-      window.addEventListener('keydown', unlock, { passive: true });
+      window.addEventListener('pointerdown', this.unlockHandler, { passive: true });
+      window.addEventListener('touchstart', this.unlockHandler, { passive: true });
+      window.addEventListener('keydown', this.unlockHandler, { passive: true });
     }
   }
 
@@ -67,6 +71,10 @@ export class AudioEngine {
       this.environmentGain = this.ctx.createGain();
       this.environmentGain.gain.value = this.environmentVolume * 0.14;
       this.environmentGain.connect(this.masterGain);
+
+      this.uiGain = this.ctx.createGain();
+      this.uiGain.gain.value = this.uiVolume;
+      this.uiGain.connect(this.masterGain);
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
@@ -79,11 +87,13 @@ export class AudioEngine {
     musicVolume: number,
     masterVolume = this.masterVolume,
     environmentVolume = this.environmentVolume,
+    uiVolume = this.uiVolume,
   ): void {
     this.soundVolume = Math.max(0, Math.min(1, soundVolume));
     this.musicVolume = Math.max(0, Math.min(1, musicVolume));
     this.masterVolume = Math.max(0, Math.min(1, masterVolume));
     this.environmentVolume = Math.max(0, Math.min(1, environmentVolume));
+    this.uiVolume = Math.max(0, Math.min(1, uiVolume));
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, this.ctx.currentTime, 0.04);
     }
@@ -96,11 +106,29 @@ export class AudioEngine {
     if (this.environmentGain && this.ctx) {
       this.environmentGain.gain.setTargetAtTime(this.environmentVolume * 0.14, this.ctx.currentTime, 0.06);
     }
+    if (this.uiGain && this.ctx) {
+      this.uiGain.gain.setTargetAtTime(this.uiVolume, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+  }
+
+  triggerHaptic(pattern: number | number[] = 12): void {
+    if (!this.hapticsEnabled || typeof navigator === 'undefined') return;
+    try {
+      if (typeof navigator.vibrate === 'function') {
+        navigator.vibrate(pattern);
+      }
+    } catch {
+      // ignore unsupported platforms
+    }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    this.setVolumes(this.soundVolume, this.musicVolume, this.masterVolume, this.environmentVolume);
+    this.setVolumes(this.soundVolume, this.musicVolume, this.masterVolume, this.environmentVolume, this.uiVolume);
   }
 
   isMuted(): boolean {
@@ -196,7 +224,8 @@ export class AudioEngine {
 
   playMenuClick(): void {
     const ctx = this.ensureContext();
-    if (!ctx || !this.sfxGain) return;
+    const target = this.uiGain ?? this.sfxGain;
+    if (!ctx || !target) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -205,9 +234,108 @@ export class AudioEngine {
     osc.frequency.exponentialRampToValueAtTime(260, now + 0.07);
     g.gain.setValueAtTime(0.14, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-    osc.connect(g).connect(this.sfxGain);
+    osc.connect(g).connect(target);
     osc.start(now);
     osc.stop(now + 0.08);
+    this.triggerHaptic(8);
+  }
+
+  playPurchase(): void {
+    const ctx = this.ensureContext();
+    const target = this.uiGain ?? this.sfxGain;
+    if (!ctx || !target) return;
+    const now = ctx.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + i * 0.055;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.13, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(g).connect(target);
+      osc.start(t0);
+      osc.stop(t0 + 0.24);
+    });
+    this.triggerHaptic([12, 24, 16]);
+  }
+
+  playRewardClaim(): void {
+    const ctx = this.ensureContext();
+    const target = this.uiGain ?? this.sfxGain;
+    if (!ctx || !target) return;
+    const now = ctx.currentTime;
+    [440, 554.37, 659.25, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + i * 0.05;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.12, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(g).connect(target);
+      osc.start(t0);
+      osc.stop(t0 + 0.3);
+    });
+    this.triggerHaptic([14, 18, 22]);
+  }
+
+  playEquip(): void {
+    const ctx = this.ensureContext();
+    const target = this.uiGain ?? this.sfxGain;
+    if (!ctx || !target) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(590, now + 0.09);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(g).connect(target);
+    osc.start(now);
+    osc.stop(now + 0.12);
+    this.triggerHaptic(10);
+  }
+
+  playVictory(): void {
+    const ctx = this.ensureContext();
+    const target = this.sfxGain ?? this.uiGain;
+    if (!ctx || !target) return;
+    const now = ctx.currentTime;
+    [392.0, 493.88, 587.33, 783.99].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = now + i * 0.09;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.14, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.55);
+      osc.connect(g).connect(target);
+      osc.start(t0);
+      osc.stop(t0 + 0.58);
+    });
+    this.triggerHaptic([20, 40, 35]);
+  }
+
+  playDefeat(): void {
+    const ctx = this.ensureContext();
+    const target = this.sfxGain ?? this.uiGain;
+    if (!ctx || !target) return;
+    const now = ctx.currentTime;
+    [293.66, 261.63, 220.0].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      const t0 = now + i * 0.14;
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.14, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45);
+      osc.connect(g).connect(target);
+      osc.start(t0);
+      osc.stop(t0 + 0.48);
+    });
+    this.triggerHaptic(30);
   }
 
   playJump(): void {
@@ -593,6 +721,11 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.unlockHandler);
+      window.removeEventListener('touchstart', this.unlockHandler);
+      window.removeEventListener('keydown', this.unlockHandler);
+    }
     try {
       this.droneOsc1?.stop();
       this.droneOsc2?.stop();
@@ -601,6 +734,15 @@ export class AudioEngine {
     } catch {
       // ignore close errors
     }
+    this.droneOsc1 = null;
+    this.droneOsc2 = null;
+    this.envNoiseSrc = null;
+    this.envFilter = null;
+    this.masterGain = null;
+    this.sfxGain = null;
+    this.musicGain = null;
+    this.uiGain = null;
+    this.environmentGain = null;
     this.ctx = null;
     this.droneStarted = false;
     this.envStarted = false;

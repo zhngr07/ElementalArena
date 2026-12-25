@@ -542,9 +542,82 @@ export function GameHUD({
         </div>
       </div>
 
+      {/* UPDATE 1.3: PvE BOSS HEALTH BAR, PHASE MARKERS & TELEGRAPH WARNING */}
+      {hud.boss && (
+        <div
+          data-testid="boss-health-bar"
+          className="fixed top-[152px] sm:top-[160px] left-1/2 -translate-x-1/2 w-[min(94vw,620px)] pointer-events-none z-20"
+        >
+          <div className="bg-[#0d1119]/90 border px-4 py-2.5 shadow-2xl" style={{ borderColor: `${hud.boss.auraHex}99` }}>
+            <div className="flex items-center justify-between gap-3 mb-1.5">
+              <div className="min-w-0">
+                <div className="font-display text-xs sm:text-sm font-bold tracking-wider text-[#f8fafc] uppercase leading-tight whitespace-nowrap">
+                  {hud.boss.name}
+                </div>
+                <div className="hidden sm:block text-[10px] uppercase tracking-widest text-[#cbd5e1] leading-tight mt-0.5 whitespace-nowrap">
+                  {hud.boss.epithet}
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span
+                  className="text-[10px] font-display font-bold uppercase tracking-widest px-2 py-0.5 border whitespace-nowrap"
+                  style={{ borderColor: hud.boss.auraHex, color: hud.boss.auraHex }}
+                >
+                  {hud.boss.phaseLabel}
+                </span>
+                <span className="font-mono-num text-[11px] font-semibold text-[#f1f5f9] whitespace-nowrap">
+                  {hud.boss.hp} / {hud.boss.maxHp}
+                </span>
+              </div>
+            </div>
+            <div className="relative h-3 bg-[#101824] border border-white/25 overflow-hidden">
+              <div
+                className="absolute inset-y-0 left-0 transition-[width] duration-150"
+                style={{
+                  width: `${Math.max(0, Math.min(100, (hud.boss.hp / Math.max(1, hud.boss.maxHp)) * 100))}%`,
+                  background: `linear-gradient(90deg, ${hud.boss.auraHex} 0%, #ef4444 100%)`,
+                }}
+              />
+              {/* Phase threshold markers: 60% & 30% */}
+              <div className="absolute inset-y-0 left-[60%] w-[2px] bg-white/75" />
+              <div className="absolute inset-y-0 left-[30%] w-[2px] bg-white/75" />
+            </div>
+            {hud.boss.telegraphText && (
+              <div data-testid="boss-telegraph-bar" className="mt-1.5">
+                <div className="flex items-center justify-between text-[10px] font-display font-bold uppercase tracking-widest text-[#fef08a] mb-0.5">
+                  <span>{hud.boss.telegraphText}</span>
+                  <span>{Math.round(hud.boss.telegraphProgress * 100)}%</span>
+                </div>
+                <div className="h-1.5 bg-black/60 border border-[#f59e0b]/60 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-[#f59e0b] to-[#ef4444]"
+                    style={{ width: `${Math.max(0, Math.min(100, hud.boss.telegraphProgress * 100))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* UPDATE 1.3: SPECTATOR READ-ONLY INDICATOR */}
+      {hud.spectating && (
+        <div
+          data-testid="spectator-hud-badge"
+          className="fixed top-[84px] left-1/2 -translate-x-1/2 px-3 py-1 bg-[#0d1119]/85 border border-[#38bdf8]/70 text-[#e0f2fe] font-display text-[11px] font-bold tracking-[0.2em] uppercase flex items-center gap-1.5 z-20"
+        >
+          <Eye size={13} className="text-[#38bdf8]" />
+          <span>SPECTATING LIVE</span>
+        </div>
+      )}
+
       {/* FEEDBACK BANNER & ACTIVE ELEMENTAL INTERACTIONS */}
       {(hud.feedbackBanner || hud.activeInteractions.length > 0) && (
-        <div className="fixed top-[148px] sm:top-[158px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none z-20">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 pointer-events-none z-20 ${
+            hud.boss ? 'top-[236px] sm:top-[244px]' : 'top-[148px] sm:top-[158px]'
+          }`}
+        >
           {hud.feedbackBanner && (
             <div
               data-testid="hud-feedback-banner"
@@ -893,10 +966,12 @@ export function GameHUD({
             <div className="flex items-center gap-2">
               <div className="text-right">
                 <div className="font-display text-xs sm:text-sm font-bold text-[#f3f0ea]">
-                  {t.personalities[hud.aiPersonality].name}
+                  {hud.boss ? hud.boss.name : t.personalities[hud.aiPersonality].name}
                 </div>
                 <div className="text-[11px]" style={{ color: oppPalette.secondaryHex }}>
-                  {oppElName} · {t.tiers[hud.aiDifficulty].label}
+                  {hud.boss
+                    ? `${oppElName} · ${hud.boss.epithet}`
+                    : `${oppElName} · ${t.tiers[hud.aiDifficulty].label}`}
                 </div>
               </div>
               <ElementGlyph element={opponent.element} size={24} />

@@ -45,9 +45,20 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
   const joyRef = useRef<HTMLDivElement | null>(null);
   const joyPointerId = useRef<number | null>(null);
   const lookPointerId = useRef<number | null>(null);
+  const blockPointerId = useRef<number | null>(null);
   const lastLookPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [blocking, setBlocking] = useState(false);
+
+  const pulse = (ms = 10) => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // ignore unsupported devices
+    }
+  };
 
   const joyRadius = 46 * scale;
 
@@ -159,6 +170,7 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
         onPointerDown={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          pulse(12);
           touch.triggerAbility(slot);
         }}
         style={{
@@ -251,6 +263,7 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
     const handlePress = (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
+      pulse(isUlt || isAwk ? 18 : 11);
       if (isTrap) touch.triggerTrap();
       else if (isDecoy) touch.triggerDecoy();
       else if (isAwk) touch.triggerAwakening();
@@ -347,19 +360,25 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
           onPointerDown={(e) => {
             e.preventDefault();
             e.stopPropagation();
+            blockPointerId.current = e.pointerId;
             try {
               e.currentTarget.setPointerCapture(e.pointerId);
             } catch {
               // ignore
             }
+            pulse(10);
             setBlocking(true);
             touch.setBlockHeld(true);
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
+            if (blockPointerId.current !== null && blockPointerId.current !== e.pointerId) return;
+            blockPointerId.current = null;
             setBlocking(false);
             touch.setBlockHeld(false);
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(e) => {
+            if (blockPointerId.current !== null && blockPointerId.current !== e.pointerId) return;
+            blockPointerId.current = null;
             setBlocking(false);
             touch.setBlockHeld(false);
           }}
@@ -414,6 +433,7 @@ export const TouchControlsOverlay: React.FC<TouchControlsOverlayProps> = ({
         onPointerDown={(e) => {
           e.preventDefault();
           e.stopPropagation();
+          pulse(10);
           touch.triggerLightAttack();
         }}
         style={{

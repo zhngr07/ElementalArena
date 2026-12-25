@@ -19,6 +19,7 @@ import {
   getBattlePassLevel,
   purchaseCosmeticItem,
   purchaseSimulatedCurrencyPackage,
+  toggleFavoriteItem,
   unequipCosmeticItem,
   unlockPremiumBattlePass,
 } from './EconomyStore';
@@ -145,4 +146,54 @@ test('Battle Pass tracks XP, unlocks Premium, claims Free/Premium rewards, and c
   state = advanceSimulatedChallengeProgress(state, 'dc_interactions_2');
   const claimSimulated = claimDailyChallenge(state, 'dc_interactions_2');
   assert.equal(claimSimulated.ok, true);
+});
+
+test('Update 1.4 adds 12+ new skins, mythic rarity, favorites toggle, non-duplicating claim history, and weekly/seasonal challenges', () => {
+  const skinItems = STORE_CATALOG.filter((item) => item.category === 'character_skins');
+  assert.ok(skinItems.length >= 24, `Expected >= 24 character skins, got ${skinItems.length}`);
+  assert.ok(STORE_CATALOG.some((item) => item.rarity === 'mythic'), 'Missing mythic rarity items');
+
+  let state = createInitialEconomyState();
+  // Favorites add/remove
+  state = toggleFavoriteItem(state, 'skin_solar_shogun');
+  assert.deepEqual(state.favoriteItemIds, ['skin_solar_shogun']);
+  state = toggleFavoriteItem(state, 'skin_solar_shogun');
+  assert.deepEqual(state.favoriteItemIds, []);
+
+  // Claim history records once and never duplicates on repeated claim attempt
+  const firstClaim = claimBattlePassReward(state, 1, 'free');
+  assert.equal(firstClaim.ok, true);
+  state = firstClaim.nextState;
+  const historyCount = (state.claimHistory ?? []).length;
+  assert.equal(historyCount, 1);
+
+  const dupClaim = claimBattlePassReward(state, 1, 'free');
+  assert.equal(dupClaim.ok, false);
+  assert.equal((dupClaim.nextState.claimHistory ?? []).length, historyCount);
+
+  // Weekly & seasonal challenges exist and advance after a match
+  const weekly = state.challenges.filter((c) => c.challengeType === 'weekly');
+  const seasonal = state.challenges.filter((c) => c.challengeType === 'seasonal');
+  assert.ok(weekly.length >= 3, 'Expected weekly challenges');
+  assert.ok(seasonal.length >= 2, 'Expected seasonal challenges');
+
+  const afterMatch = applyMatchProgression(state, {
+    victory: true,
+    reason: 'ko',
+    durationSeconds: 50,
+    damageDealt: 1200,
+    damageTaken: 300,
+    abilitiesCast: 10,
+    hitsLanded: 12,
+    interactionsTriggered: 2,
+    playerElement: 'air',
+    opponentElement: 'earth',
+    playerHpRemaining: 700,
+    opponentHpRemaining: 0,
+  }).nextState;
+
+  const wcWins = afterMatch.challenges.find((c) => c.id === 'wc_wins_3');
+  const scMatches = afterMatch.challenges.find((c) => c.id === 'sc_matches_15');
+  assert.equal(wcWins?.progress, 1);
+  assert.equal(scMatches?.progress, 1);
 });

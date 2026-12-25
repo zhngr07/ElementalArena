@@ -1,16 +1,25 @@
 import type { ElementId } from '../core/types';
 import type { MultiplayerArenaId } from '../../shared/ArenaConfigs';
 import type {
+  ClanEmblemId,
+  ClanInvitation,
+  ClanLeaderboardEntry,
+  ClanRecord,
   LeaderboardEntry,
+  MatchHistoryRecord,
   PersistentPlayerProfile,
   PlatformKind,
   PlayerReportRecord,
   QueueMode,
   SchoolAnnouncement,
   SchoolTournament,
+  SeasonConfig,
 } from '../../shared/competitive';
+import type { BossId } from '../../shared/bosses';
 import type {
   ClientMessage,
+  HubPlayerPresence,
+  LiveMatchSummary,
   MatchmakingStatus,
   NetInputPayload,
   OnlineConnectionStatus,
@@ -41,9 +50,28 @@ export interface OnlineSessionState {
   reconnectNotice: Extract<ServerMessage, { type: 'match_reconnect_notice' }> | null;
   leaderboardGlobal: LeaderboardEntry[];
   leaderboardSchool: LeaderboardEntry[];
+  leaderboardSeasonal: LeaderboardEntry[];
+  leaderboardClans: ClanLeaderboardEntry[];
   leaderboardSchoolTag: string | null;
   announcements: SchoolAnnouncement[];
   tournaments: SchoolTournament[];
+  // Update 1.3 additions
+  hubPlayers: HubPlayerPresence[];
+  liveMatches: LiveMatchSummary[];
+  spectatingMatch: Extract<ServerMessage, { type: 'spectate_started' }> | null;
+  myClan: ClanRecord | null;
+  clans: ClanRecord[];
+  clanInvites: ClanInvitation[];
+  clanLeaderboard: ClanLeaderboardEntry[];
+  seasonState: {
+    season: SeasonConfig;
+    seasonXp: number;
+    progress: Record<string, number>;
+    claimedRewardIds: string[];
+  } | null;
+  serverMatchHistory: MatchHistoryRecord[];
+  activeBossSessionId: string | null;
+  lastBossReward: Extract<ServerMessage, { type: 'boss_reward_granted' }> | null;
   actionNotice: string | null;
   serverError: string | null;
 }
@@ -134,6 +162,45 @@ export class OnlineClient {
 
   private stateListeners = new Set<(state: OnlineSessionState) => void>();
   private messageListeners = new Set<(msg: ServerMessage) => void>();
+  private browserListenersAttached = false;
+  private readonly handleBrowserOnline = () => {
+    if (!this.manualDisconnect && this.latestHelloArgs && (!this.ws || this.ws.readyState === WebSocket.CLOSED)) {
+      this.reconnectAttempts = 0;
+      this.connect(this.latestHelloArgs);
+    }
+  };
+  private readonly handleBrowserOffline = () => {
+    if (!this.manualDisconnect && this.state.connectionStatus === 'connected') {
+      this.patchState({ connectionStatus: 'unstable', connectionError: 'Network offline — waiting to reconnect…' });
+    }
+  };
+  private readonly handleVisibilityChange = () => {
+    if (typeof document === 'undefined' || document.hidden) return;
+    if (!this.manualDisconnect && this.latestHelloArgs && (!this.ws || this.ws.readyState === WebSocket.CLOSED)) {
+      this.reconnectAttempts = 0;
+      this.connect(this.latestHelloArgs);
+    }
+  };
+
+  private attachBrowserListeners(): void {
+    if (this.browserListenersAttached || typeof window === 'undefined') return;
+    this.browserListenersAttached = true;
+    window.addEventListener('online', this.handleBrowserOnline);
+    window.addEventListener('offline', this.handleBrowserOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
+
+  private detachBrowserListeners(): void {
+    if (!this.browserListenersAttached || typeof window === 'undefined') return;
+    this.browserListenersAttached = false;
+    window.removeEventListener('online', this.handleBrowserOnline);
+    window.removeEventListener('offline', this.handleBrowserOffline);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
+  }
 
   private state: OnlineSessionState = {
     connectionStatus: 'disconnected',
@@ -155,9 +222,22 @@ export class OnlineClient {
     reconnectNotice: null,
     leaderboardGlobal: [],
     leaderboardSchool: [],
+    leaderboardSeasonal: [],
+    leaderboardClans: [],
     leaderboardSchoolTag: null,
     announcements: [],
     tournaments: [],
+    hubPlayers: [],
+    liveMatches: [],
+    spectatingMatch: null,
+    myClan: null,
+    clans: [],
+    clanInvites: [],
+    clanLeaderboard: [],
+    seasonState: null,
+    serverMatchHistory: [],
+    activeBossSessionId: null,
+    lastBossReward: null,
     actionNotice: null,
     serverError: null,
   };
@@ -201,6 +281,7 @@ export class OnlineClient {
   }): void {
     this.latestHelloArgs = { ...args };
     this.manualDisconnect = false;
+    this.attachBrowserListeners();
 
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       if (this.ws.readyState === WebSocket.OPEN) {
@@ -436,6 +517,8 @@ export class OnlineClient {
         this.patchState({
           leaderboardGlobal: msg.global,
           leaderboardSchool: msg.school,
+          leaderboardSeasonal: msg.seasonal ?? this.state.leaderboardSeasonal,
+          leaderboardClans: msg.clans ?? this.state.leaderboardClans,
           leaderboardSchoolTag: msg.schoolTag,
         });
         break;
@@ -445,6 +528,54 @@ export class OnlineClient {
           announcements: msg.announcements,
           tournaments: msg.tournaments,
         });
+        break;
+
+      case 'hub_state':
+        this.patchState({ hubPlayers: msg.players });
+        break;
+
+      case 'live_matches_list':
+        this.patchState({ liveMatches: msg.matches });
+        break;
+
+      case 'spectate_started':
+        this.patchState({ spectatingMatch: msg, serverError: null });
+        break;
+
+      case 'spectate_stopped':
+        this.patchState({ spectatingMatch: null });
+        break;
+
+      case 'clans_state':
+        this.patchState({
+          myClan: msg.myClan,
+          clanInvites: msg.pendingInvites,
+          clanLeaderboard: msg.leaderboard,
+          clans: msg.clans,
+        });
+        break;
+
+      case 'season_state':
+        this.patchState({
+          seasonState: {
+            season: msg.season,
+            seasonXp: msg.seasonXp,
+            progress: msg.progress,
+            claimedRewardIds: msg.claimedRewardIds,
+          },
+        });
+        break;
+
+      case 'match_history_data':
+        this.patchState({ serverMatchHistory: msg.history });
+        break;
+
+      case 'boss_session_started':
+        this.patchState({ activeBossSessionId: msg.sessionId, lastBossReward: null });
+        break;
+
+      case 'boss_reward_granted':
+        this.patchState({ activeBossSessionId: null, lastBossReward: msg });
         break;
 
       case 'pong': {
@@ -590,6 +721,103 @@ export class OnlineClient {
     this.send({ type: 'create_announcement', ...args });
   }
 
+  launchTournamentMatch(tournamentId: string, slotId: string): void {
+    this.patchState({ serverError: null });
+    this.send({ type: 'tournament_launch_match', tournamentId, slotId });
+  }
+
+  updateCosmetics(patch: {
+    selectedTitleId?: string;
+    selectedFrameId?: string;
+    selectedPoseId?: string;
+    selectedEmoteId?: string;
+    selectedColorVariantId?: string;
+  }): void {
+    this.send({ type: 'update_cosmetics', ...patch });
+  }
+
+  hubJoin(): void {
+    this.send({ type: 'hub_join' });
+  }
+
+  hubLeave(): void {
+    this.send({ type: 'hub_leave' });
+  }
+
+  hubMove(x: number, z: number, yaw: number, moving: boolean): void {
+    this.send({ type: 'hub_move', x, z, yaw, moving });
+  }
+
+  hubEmote(emoteId: string): void {
+    this.send({ type: 'hub_emote', emoteId });
+  }
+
+  requestLiveMatches(): void {
+    this.send({ type: 'spectate_list' });
+  }
+
+  spectateJoin(matchId: string): void {
+    this.patchState({ serverError: null });
+    this.send({ type: 'spectate_join', matchId });
+  }
+
+  spectateLeave(): void {
+    this.send({ type: 'spectate_leave' });
+    this.patchState({ spectatingMatch: null });
+  }
+
+  requestClansState(): void {
+    this.send({ type: 'request_clans_state' });
+  }
+
+  createClan(args: { name: string; tag: string; emblemId: ClanEmblemId; description: string }): void {
+    this.patchState({ serverError: null });
+    this.send({ type: 'clan_create', ...args });
+  }
+
+  inviteToClan(inviteeAccountId: string): void {
+    this.send({ type: 'clan_invite', inviteeAccountId });
+  }
+
+  respondClanInvite(inviteId: string, accept: boolean): void {
+    this.send({ type: 'clan_respond_invite', inviteId, accept });
+  }
+
+  leaveClan(): void {
+    this.send({ type: 'clan_leave' });
+  }
+
+  kickClanMember(memberAccountId: string): void {
+    this.send({ type: 'clan_kick', memberAccountId });
+  }
+
+  requestSeasonState(): void {
+    this.send({ type: 'request_season_state' });
+  }
+
+  claimSeasonReward(rewardId: string): void {
+    this.send({ type: 'claim_season_reward', rewardId });
+  }
+
+  requestMatchHistory(): void {
+    this.send({ type: 'request_match_history' });
+  }
+
+  startBossSession(bossId: BossId): void {
+    this.patchState({ activeBossSessionId: null, lastBossReward: null });
+    this.send({ type: 'boss_session_start', bossId });
+  }
+
+  completeBossSession(args: {
+    sessionId: string;
+    bossId: BossId;
+    victory: boolean;
+    durationSeconds: number;
+    damageDealt: number;
+  }): void {
+    this.send({ type: 'boss_session_complete', ...args });
+  }
+
   clearMatchState(): void {
     this.patchState({
       activeMatch: null,
@@ -617,6 +845,7 @@ export class OnlineClient {
 
   disconnect(): void {
     this.manualDisconnect = true;
+    this.detachBrowserListeners();
     this.clearTimers();
     this.reconnectToken = null;
     this.reconnectAttempts = 0;

@@ -62,6 +62,14 @@ export const EN_DICT: TranslationDictionary = {
     battlePass: 'BATTLE PASS',
     settings: 'SETTINGS',
     settingsSub: 'Graphics & Controls',
+    hub: 'HUB',
+    ranked: 'RANKED',
+    tournaments: 'TOURNAMENTS',
+    bossMode: 'BOSS MODE',
+    clans: 'CLANS',
+    season: 'SEASON',
+    profile: 'PROFILE',
+    leaderboards: 'RANKINGS',
     exit: 'EXIT',
     controlHintDesktop:
       'WASD Move · Mouse Camera · LMB Strike · RMB Block · Shift Dash · Q E R F Abilities · Enter Start',
@@ -267,6 +275,12 @@ export const EN_DICT: TranslationDictionary = {
       description: 'Real-time server-authoritative 1v1 duel against a live player.',
       objective: 'Defeat your online rival before time expires',
     },
+    boss: {
+      label: 'Boss Mode',
+      shortTag: 'PvE Raid',
+      description: 'Battle colossal three-phase elemental guardians with telegraphed attacks.',
+      objective: 'Survive all three phases and defeat the Guardian',
+    },
   },
   personalities: {
     aggressor: {
@@ -386,6 +400,9 @@ export const EN_DICT: TranslationDictionary = {
       sfxVolume: 'Sound Effects (SFX)',
       musicVolume: 'Music Volume',
       envVolume: 'Environment Ambience',
+      uiVolume: 'Interface & Menu Sounds',
+      haptics: 'Mobile Haptic Feedback',
+      hapticsDesc: 'Subtle vibration cues on supported Android and mobile devices.',
       quickMute: 'Quick Audio Mute',
       muted: 'Muted',
       unmuted: 'Unmuted',
@@ -794,6 +811,7 @@ export const EN_DICT: TranslationDictionary = {
       rare: 'Rare',
       epic: 'Epic',
       legendary: 'Legendary',
+      mythic: 'Mythic',
     },
   },
   achievements: {

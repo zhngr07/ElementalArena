@@ -62,6 +62,14 @@ export const RU_DICT: TranslationDictionary = {
     battlePass: 'БОЕВОЙ ПРОПУСК',
     settings: 'НАСТРОЙКИ',
     settingsSub: 'Графика и управление',
+    hub: 'ХАБ',
+    ranked: 'РЕЙТИНГ',
+    tournaments: 'ТУРНИРЫ',
+    bossMode: 'БОССЫ',
+    clans: 'КЛАНЫ',
+    season: 'СЕЗОН',
+    profile: 'ПРОФИЛЬ',
+    leaderboards: 'ТАБЛИЦЫ',
     exit: 'ВЫХОД',
     controlHintDesktop:
       'WASD Движение · Мышь Камера · ЛКМ Атака · ПКМ Блок · Shift Рывок · Q E R F Способности · Enter Старт',
@@ -267,6 +275,12 @@ export const RU_DICT: TranslationDictionary = {
       description: 'Серверный бой 1 на 1 в реальном времени против живого игрока.',
       objective: 'Победите соперника до истечения времени',
     },
+    boss: {
+      label: 'Режим Босса',
+      shortTag: 'PvE рейд',
+      description: 'Сразитесь с трёхфазными стражами стихий с телеграфируемыми атаками.',
+      objective: 'Переживите все три фазы и одолейте Стража',
+    },
   },
   personalities: {
     aggressor: {
@@ -386,6 +400,9 @@ export const RU_DICT: TranslationDictionary = {
       sfxVolume: 'Эффекты боя (SFX)',
       musicVolume: 'Музыка',
       envVolume: 'Атмосфера арены',
+      uiVolume: 'Звуки интерфейса',
+      haptics: 'Виброотклик (Haptics)',
+      hapticsDesc: 'Лёгкая тактильная отдача при нажатиях на поддерживаемых мобильных устройствах.',
       quickMute: 'Быстрое отключение звука',
       muted: 'Звук выключен',
       unmuted: 'Звук включён',
@@ -794,6 +811,7 @@ export const RU_DICT: TranslationDictionary = {
       rare: 'Редкий',
       epic: 'Эпический',
       legendary: 'Легендарный',
+      mythic: 'Мифический',
     },
   },
   achievements: {

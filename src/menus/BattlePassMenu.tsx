@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Check, Coins, Crown, Flame, Lock, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, Clock, Coins, Crown, Flame, History, Lock, Sparkles } from 'lucide-react';
 import type { EconomyState } from '../core/types';
 import {
   BATTLE_PASS_TIERS,
   CURRENCY_SHORT,
   MAX_BATTLE_PASS_LEVEL,
   PREMIUM_PASS_PRICE_ELM,
+  SEASON_META,
 } from '../store/StoreCatalog';
 import { getBattlePassLevelProgress } from '../store/EconomyStore';
 import { useI18n } from '../i18n/i18n';
@@ -41,13 +42,27 @@ export function BattlePassMenu({
   const { level, currentXpInLevel, xpNeeded } = getBattlePassLevelProgress(economy.battlePassXp);
   const initialRange = Math.min(LEVEL_RANGES.length - 1, Math.floor((level - 1) / 10));
   const [rangeIndex, setRangeIndex] = useState(initialRange);
+  const [sidebarTab, setSidebarTab] = useState<'daily' | 'weekly' | 'seasonal' | 'history'>('daily');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+
+  const daysRemaining = useMemo(() => {
+    const end = new Date(SEASON_META.endsAtIso).getTime();
+    return Math.max(0, Math.ceil((end - Date.now()) / (1000 * 60 * 60 * 24)));
+  }, []);
 
   const activeRange = LEVEL_RANGES[rangeIndex];
   const visibleTiers = BATTLE_PASS_TIERS.filter(
     (tTier) => tTier.level >= activeRange.start && tTier.level <= activeRange.end,
   );
   const xpPct = Math.min(100, Math.round((currentXpInLevel / xpNeeded) * 100));
+  const filteredChallenges = useMemo(
+    () =>
+      economy.challenges.filter(
+        (ch) => (ch.challengeType ?? 'daily') === (sidebarTab === 'history' ? 'daily' : sidebarTab),
+      ),
+    [economy.challenges, sidebarTab],
+  );
+  const claimHistory = economy.claimHistory ?? [];
 
   const formatRange = (rng: { start: number; end: number }) =>
     `${t.common.levelShort} ${rng.start} – ${rng.end}`;
@@ -94,7 +109,15 @@ export function BattlePassMenu({
               <Crown size={22} className="text-[#fbbf24]" />
               <span>{t.store.battlePassTitle}</span>
             </h1>
-            <p className="text-xs text-[#9aa4b4] mt-0.5">{t.store.battlePassSubtitle}</p>
+            <p className="text-xs text-[#9aa4b4] mt-0.5 flex flex-wrap items-center gap-2">
+              <span>{t.store.battlePassSubtitle}</span>
+              <span className="inline-flex items-center gap-1 text-[#fde68a] font-mono-num">
+                <Clock size={12} />
+                {lang === 'ru'
+                  ? `Сезон ${SEASON_META.seasonNumber}: ${daysRemaining} дн.`
+                  : `S${SEASON_META.seasonNumber} · ${daysRemaining}d left`}
+              </span>
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -298,84 +321,145 @@ export function BattlePassMenu({
             </div>
           </div>
 
-          {/* Daily Challenges Sidebar */}
+          {/* Challenges & Claim History Sidebar */}
           <div className="bg-[#090c12] border border-white/12 p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
               <div className="flex items-center gap-2">
-                <Flame size={16} className="text-[#fb923c]" />
+                {sidebarTab === 'history' ? (
+                  <History size={16} className="text-[#38bdf8]" />
+                ) : (
+                  <Flame size={16} className="text-[#fb923c]" />
+                )}
                 <h2 className="font-display text-sm font-bold tracking-wider text-[#f3f0ea]">
-                  {t.store.dailyChallenges}
+                  {sidebarTab === 'history'
+                    ? lang === 'ru'
+                      ? 'История наград'
+                      : 'Claim History'
+                    : sidebarTab === 'weekly'
+                      ? lang === 'ru'
+                        ? 'Недельные'
+                        : 'Weekly'
+                      : sidebarTab === 'seasonal'
+                        ? lang === 'ru'
+                          ? 'Сезонные'
+                          : 'Seasonal'
+                        : t.store.dailyChallenges}
                 </h2>
               </div>
               <span className="text-[11px] text-[#9aa4b4]">XP + ELM</span>
             </div>
 
+            {/* Tabs */}
+            <div className="grid grid-cols-4 gap-1">
+              {(['daily', 'weekly', 'seasonal', 'history'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  data-testid={`bp-tab-${tab}`}
+                  onClick={() => setSidebarTab(tab)}
+                  className={`py-1 px-1.5 text-[10px] font-display font-bold uppercase tracking-wider border cursor-pointer ${
+                    sidebarTab === tab
+                      ? 'bg-[#d99b43] text-[#0b0d12] border-[#f7e1b5]/70'
+                      : 'bg-[#0e131d] text-[#9aa4b4] border-white/10 hover:text-[#f3f0ea]'
+                  }`}
+                >
+                  {tab === 'daily'
+                    ? lang === 'ru' ? 'День' : 'Daily'
+                    : tab === 'weekly'
+                      ? lang === 'ru' ? 'Нед.' : 'Weekly'
+                      : tab === 'seasonal'
+                        ? lang === 'ru' ? 'Сезон' : 'Season'
+                        : lang === 'ru' ? 'Лог' : 'Log'}
+                </button>
+              ))}
+            </div>
+
             <div className="flex flex-col gap-2.5 overflow-y-auto ea-scroll">
-              {economy.challenges.map((ch) => {
-                const complete = ch.progress >= ch.target;
-                const pct = Math.min(100, Math.round((ch.progress / ch.target) * 100));
-
-                return (
-                  <div
-                    key={ch.id}
-                    data-testid={`challenge-${ch.id}`}
-                    className="bg-[#0e131d] border border-white/10 p-3 flex flex-col gap-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-xs font-bold text-[#f3f0ea]">{ch.title}</span>
-                      <span className="font-mono-num text-[11px] text-[#fde68a]">
-                        +{ch.rewardXp} XP · +{ch.rewardElm} ELM
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-[#9aa4b4]">{ch.description}</p>
-
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1.5 bg-[#161b26] overflow-hidden">
-                        <div className="h-full bg-[#38bdf8]" style={{ width: `${pct}%` }} />
-                      </div>
-                      <span className="font-mono-num text-[11px] text-[#cbd5e1] shrink-0">
-                        {ch.progress} / {ch.target}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      {!complete && !ch.claimed && (
-                        <button
-                          type="button"
-                          data-testid={`sim-challenge-${ch.id}`}
-                          onClick={() => onSimulateChallenge(ch.id)}
-                          className="px-2.5 py-1 text-[11px] text-[#cbd5e1] bg-[#161c28] hover:bg-[#1f2838] border border-white/15 cursor-pointer whitespace-nowrap"
-                        >
-                          {t.store.simulateProgress}
-                        </button>
-                      )}
-                      {ch.claimed ? (
-                        <span className="text-[11px] font-semibold text-[#86efac] flex items-center gap-1">
-                          <Check size={12} /> {t.store.claimed}
-                        </span>
-                      ) : complete ? (
-                        <button
-                          type="button"
-                          data-testid={`claim-challenge-${ch.id}`}
-                          onClick={() => {
-                            const res = onClaimChallenge(ch.id);
-                            if (res.ok) {
-                              setStatusMsg(
-                                lang === 'ru'
-                                  ? `Выполнено «${ch.title}» (+${ch.rewardXp} XP, +${ch.rewardElm} ELM)!`
-                                  : `Completed "${ch.title}" (+${ch.rewardXp} XP, +${ch.rewardElm} ELM)!`,
-                              );
-                            }
-                          }}
-                          className="px-3 py-1 text-[11px] font-display font-bold text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer whitespace-nowrap"
-                        >
-                          {t.store.claim}
-                        </button>
-                      ) : null}
-                    </div>
+              {sidebarTab === 'history' ? (
+                claimHistory.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#64748b]">
+                    {lang === 'ru' ? 'Пока нет полученных наград.' : 'No claimed rewards yet.'}
                   </div>
-                );
-              })}
+                ) : (
+                  claimHistory.map((entry, idx) => (
+                    <div
+                      key={`${entry.id}-${idx}`}
+                      className="bg-[#0e131d] border border-white/10 px-3 py-2 text-xs flex flex-col gap-0.5"
+                    >
+                      <span className="font-semibold text-[#f3f0ea]">{entry.label}</span>
+                      <span className="text-[10px] text-[#94a3b8] uppercase tracking-wider">
+                        {entry.track} · {new Date(entry.claimedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  ))
+                )
+              ) : (
+                filteredChallenges.map((ch) => {
+                  const complete = ch.progress >= ch.target;
+                  const pct = Math.min(100, Math.round((ch.progress / ch.target) * 100));
+
+                  return (
+                    <div
+                      key={ch.id}
+                      data-testid={`challenge-${ch.id}`}
+                      className="bg-[#0e131d] border border-white/10 p-3 flex flex-col gap-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-xs font-bold text-[#f3f0ea]">{ch.title}</span>
+                        <span className="font-mono-num text-[11px] text-[#fde68a]">
+                          +{ch.rewardXp} XP · +{ch.rewardElm} ELM
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#9aa4b4]">{ch.description}</p>
+
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1.5 bg-[#161b26] overflow-hidden">
+                          <div className="h-full bg-[#38bdf8]" style={{ width: `${pct}%` }} />
+                        </div>
+                        <span className="font-mono-num text-[11px] text-[#cbd5e1] shrink-0">
+                          {ch.progress} / {ch.target}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        {!complete && !ch.claimed && (
+                          <button
+                            type="button"
+                            data-testid={`sim-challenge-${ch.id}`}
+                            onClick={() => onSimulateChallenge(ch.id)}
+                            className="px-2.5 py-1 text-[11px] text-[#cbd5e1] bg-[#161c28] hover:bg-[#1f2838] border border-white/15 cursor-pointer whitespace-nowrap"
+                          >
+                            {t.store.simulateProgress}
+                          </button>
+                        )}
+                        {ch.claimed ? (
+                          <span className="text-[11px] font-semibold text-[#86efac] flex items-center gap-1">
+                            <Check size={12} /> {t.store.claimed}
+                          </span>
+                        ) : complete ? (
+                          <button
+                            type="button"
+                            data-testid={`claim-challenge-${ch.id}`}
+                            onClick={() => {
+                              const res = onClaimChallenge(ch.id);
+                              if (res.ok) {
+                                setStatusMsg(
+                                  lang === 'ru'
+                                    ? `Выполнено «${ch.title}» (+${ch.rewardXp} XP, +${ch.rewardElm} ELM)!`
+                                    : `Completed "${ch.title}" (+${ch.rewardXp} XP, +${ch.rewardElm} ELM)!`,
+                                );
+                              }
+                            }}
+                            className="px-3 py-1 text-[11px] font-display font-bold text-[#0b0d12] bg-[#d99b43] hover:bg-[#eab35e] cursor-pointer whitespace-nowrap"
+                          >
+                            {t.store.claim}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
